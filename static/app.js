@@ -1313,141 +1313,156 @@ PAGES['new-order'] = async (u) => {
   const contents = (state.dict.contents || []).concat(['Boshqa']);
   const pkgTypes = (state.dict.packaging || []).map(g => g.type);
 
-  return `
-    <div class="order-wrap">
-      <div class="order-pane left">
-        <h4><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6"/></svg> Yuboruvchi</h4>
-        ${officeChip}
-        <div class="order-grid2">
-          <div class="mini-row"><label>Telefon raqami</label><input id="f-sp" type="tel" data-phone placeholder="+998 90 123 45 67" onblur="lookupSender()"></div>
-          <div class="mini-row"><label>Yuboruvchi ismi</label><input id="f-sn" placeholder="Ism Familiya"></div>
-        </div>
-        <div style="font-size:11px;color:var(--ink3);margin:-4px 0 10px"><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="11" r="2"/><path d="M5.5 16c0-1.7 1.3-3 3-3s3 1.3 3 3"/><path d="M14 10h4M14 14h4"/></svg> Telefon bo'yicha eski mijoz avtomatik topiladi</div>
+  const IC = p => `<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px">${p}</svg>`;
+  const sec = (n, icon, title, hint) => `<div class="no-sec-h"><span class="no-num">${n}</span><span class="no-ic">${IC(icon)}</span><div class="no-t">${title}</div>${hint ? `<span class="no-hint" title="${hint}">${hint}</span>` : ''}</div>`;
 
-        <div class="mini-row">
-          <label>Yuk turi</label>
-          <select id="f-cat" onchange="updateQuote()">
-            ${(tariff.categories || []).map(c => `<option value="${esc(c.name)}">${esc(c.name)}${c.pct ? ` (+${c.pct}%)` : ''}</option>`).join('')}
-          </select>
-        </div>
-        <div class="order-grid2">
-          <div class="mini-row">
-            <label>Ichkarida (mahsulot turi)</label>
-            <select id="f-content" onchange="toggleContentCustom()">
-              ${contents.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}
-            </select>
+  return `
+    <div class="order-wrap no-v2">
+      <div class="order-pane left">
+        <section class="no-sec">
+          ${sec(1, '<circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6"/>', 'Yuboruvchi', "Telefon bo'yicha eski mijoz avtomatik topiladi")}
+          ${officeChip}
+          <div class="order-grid2">
+            <div class="mini-row"><label>Telefon raqami</label><input id="f-sp" type="tel" data-phone placeholder="+998 90 123 45 67" onblur="lookupSender()"></div>
+            <div class="mini-row"><label>Yuboruvchi ismi</label><input id="f-sn" placeholder="Ism Familiya"></div>
+          </div>
+        </section>
+
+        <section class="no-sec">
+          ${sec(2, '<path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/>', "Yuk ma'lumotlari", "Yuk turi va o'lchamlar narxga ta'sir qiladi")}
+          <div class="order-grid2">
+            <div class="mini-row">
+              <label>Yuk turi</label>
+              <select id="f-cat" onchange="updateQuote()">
+                ${(tariff.categories || []).map(c => `<option value="${esc(c.name)}">${esc(c.name)}${c.pct ? ` (+${c.pct}%)` : ''}</option>`).join('')}
+              </select>
+            </div>
+            <div class="mini-row">
+              <label>Ichkarida (mahsulot)</label>
+              <select id="f-content" onchange="toggleContentCustom()">
+                ${contents.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}
+              </select>
+            </div>
           </div>
           <div class="mini-row" id="f-content-custom-row" style="display:none">
             <label>Qaysi mahsulot?</label>
             <input id="f-content-custom" placeholder="Masalan: kitob">
           </div>
-        </div>
 
-        <div class="order-grid4">
-          <div class="mini-row"><label>Og'irligi (kg)</label><input id="f-wt" type="number" step="0.1" value="1" min="0.1" oninput="debounceQuote()"></div>
-          <div class="mini-row"><label>Parcha (№)</label><input id="f-qty" type="number" value="1" min="1"></div>
-          <div class="mini-row">
-            <label>Qadoq turi</label>
-            <select id="f-pkg-type" onchange="updatePkgSizes()">
-              <option value="">— tanlang —</option>
-              ${pkgTypes.map(t => `<option>${esc(t)}</option>`).join('')}
-            </select>
-          </div>
-          <div class="mini-row">
-            <label>O'lcham</label>
-            <select id="f-pkg-size" disabled onchange="updateQuote()">
-              <option value="">— avval turini tanlang —</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="order-grid3">
-          <div class="mini-row"><label>Kengligi (sm)</label><input id="f-width" type="number" step="0.1" value="0" min="0" oninput="debounceQuote()"></div>
-          <div class="mini-row"><label>Balandligi (sm)</label><input id="f-height" type="number" step="0.1" value="0" min="0" oninput="debounceQuote()"></div>
-          <div class="mini-row"><label>Uzunligi (sm)</label><input id="f-length" type="number" step="0.1" value="0" min="0" oninput="debounceQuote()"></div>
-        </div>
-        <div class="mini-row"><label>Hajmi (sm³)</label><input id="f-vol" value="0" readonly style="background:var(--bg3)"></div>
-
-        <div class="order-grid2">
-          <div class="mini-row">
-            <label>Kuryer</label>
-            <select id="f-cour"><option value="">— avtomatik —</option>${couriers.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select>
-          </div>
-          <div class="mini-row"><label>Qo'shimcha xizmat (so'm)</label><input id="f-extra" type="number" value="0" min="0" oninput="debounceQuote()"></div>
-        </div>
-        ${vehicles.length ? `
-        <div class="mini-row">
-          <label>Mashina (qaysi mashinada ketadi)</label>
-          <select id="f-veh"><option value="">— tanlanmagan —</option>${vehicles.map(v => `<option value="${v.id}">${esc(v.name)} · ${esc(v.plate)}${v.region ? ' · ' + esc(v.region) : ''}${v.driver ? ' (' + esc(v.driver) + ')' : ''}</option>`).join('')}</select>
-        </div>` : ''}
-        <div class="mini-row"><label>Izoh</label><input id="f-note" placeholder="Ixtiyoriy"></div>
-      </div>
-
-      <div class="order-pane">
-        <h4><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M12 21s7-6.5 7-11.5a7 7 0 10-14 0C5 14.5 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.3"/></svg> Qabul qiluvchi</h4>
-
-        <div class="toggle-row">
-          <div class="toggle-sw" id="f-door-sw" onclick="toggleDoor()"></div>
-          <span class="toggle-lbl"><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg> Eshikkacha yetkazib berish</span>
-          <input type="hidden" id="f-door" value="0">
-        </div>
-
-        <div class="order-grid2">
-          <div class="mini-row"><label>Telefon raqami</label><input id="f-rp" type="tel" data-phone placeholder="+998 90 123 45 67" onblur="lookupReceiver()"></div>
-          <div class="mini-row"><label>Telefon (qo'shimcha)</label><input id="f-rp2" type="tel" data-phone placeholder="ixtiyoriy"></div>
-        </div>
-        <div class="mini-row"><label>Qabul qiluvchi ismi</label><input id="f-rn" placeholder="Ism Familiya"></div>
-
-        <div class="order-grid2">
-          <div class="mini-row">
-            <label>Mintaqa (viloyat)</label>
-            <select id="f-rr" onchange="updateDistrictList(); updateQuote()"><option value="">— tanlang —</option>${regions.map(r => `<option>${esc(r)}</option>`).join('')}</select>
-          </div>
-          <div class="mini-row">
-            <label>Tuman / shahar</label>
-            <input id="f-rd" list="district-list" placeholder="Tanlang yoki yozing">
-            <datalist id="district-list"></datalist>
-          </div>
-        </div>
-        <div class="mini-row"><label>Manzil</label><input id="f-addr" placeholder="Ko'cha, uy, mo'ljal..."></div>
-
-        <div class="receipt-box" id="receipt-box">
-          <div class="org">${esc(state.dict.org?.name || 'TezExpress')}</div>
-          <div class="meta">
-            INN: ${esc(state.dict.org?.inn || '')} · ${esc(state.dict.org?.site || '')}<br>
-            ${esc(state.dict.org?.address || '')}<br>
-            ${new Date().toLocaleString('uz-UZ')}
-          </div>
-          <table>
-            <tr><td colspan="2" id="q-info" style="font-size:11px;opacity:0.7;padding-bottom:4px"></td></tr>
-            <tr><td>Yetkazish tarifi:</td><td style="text-align:right" id="q-tariff">0 so'm</td></tr>
-            <tr><td>Qadoq (paket/karobka):</td><td style="text-align:right" id="q-pkg">0 so'm</td></tr>
-            <tr><td>Eshikkacha yetkazish:</td><td style="text-align:right" id="q-door">0 so'm</td></tr>
-            <tr><td>Qo'shimcha xizmat:</td><td style="text-align:right" id="q-extra">0 so'm</td></tr>
-            <tr><td>QQS:</td><td style="text-align:right" id="q-vat">0 so'm</td></tr>
-            <tr><td>Taklif narx:</td><td style="text-align:right" id="q-suggest">0 so'm</td></tr>
-          </table>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">
-            <div class="mini-row" style="margin:0"><label style="color:rgba(255,255,255,0.5)">COD (naloplatejniy)</label><input id="f-cod" type="number" value="0" min="0" style="background:rgba(255,255,255,0.08);border-color:rgba(255,255,255,0.2);color:#fff"></div>
-            <div class="mini-row" style="margin:0"><label style="color:rgba(255,255,255,0.5)">To'lov turi</label>
-              <select id="f-pay" style="background:rgba(255,255,255,0.08);border-color:rgba(255,255,255,0.2);color:#fff">
-                <option>Naqd</option><option>Karta</option><option>Balans</option><option>To'lanmagan</option>
+          <div class="order-grid4 no-g-wt">
+            <div class="mini-row"><label>Og'irligi</label><div class="no-unit"><input id="f-wt" type="number" step="0.1" value="1" min="0.1" oninput="debounceQuote()"><span>kg</span></div></div>
+            <div class="mini-row"><label>Soni</label><div class="no-unit"><input id="f-qty" type="number" value="1" min="1"><span>dona</span></div></div>
+            <div class="mini-row">
+              <label>Qadoq turi</label>
+              <select id="f-pkg-type" onchange="updatePkgSizes()">
+                <option value="">Qadoqsiz</option>
+                ${pkgTypes.map(t => `<option>${esc(t)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="mini-row">
+              <label>Qadoq o'lchami</label>
+              <select id="f-pkg-size" disabled onchange="updateQuote()">
+                <option value="">—</option>
               </select>
             </div>
           </div>
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px">
-            <span style="font-weight:700">Yakuniy summa:</span>
-            <div style="display:flex;align-items:center;gap:8px">
-              <button type="button" onclick="resetToSuggested()" title="Taklif narxga qaytarish" style="background:none;border:none;color:#60a5fa;font-size:18px;cursor:pointer"><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M4 12a8 8 0 0113.7-5.7L20 8"/><path d="M20 4v4h-4"/><path d="M20 12a8 8 0 01-13.7 5.7L4 16"/><path d="M4 20v-4h4"/></svg></button>
+
+          <div class="no-dims">
+            <div class="mini-row"><label>Eni</label><div class="no-unit"><input id="f-width" type="number" step="0.1" value="" placeholder="0" min="0" oninput="debounceQuote()"><span>sm</span></div></div>
+            <span class="no-x">×</span>
+            <div class="mini-row"><label>Bo'yi</label><div class="no-unit"><input id="f-height" type="number" step="0.1" value="" placeholder="0" min="0" oninput="debounceQuote()"><span>sm</span></div></div>
+            <span class="no-x">×</span>
+            <div class="mini-row"><label>Uzunligi</label><div class="no-unit"><input id="f-length" type="number" step="0.1" value="" placeholder="0" min="0" oninput="debounceQuote()"><span>sm</span></div></div>
+            <span class="no-x">=</span>
+            <div class="mini-row"><label>Hajmi</label><div class="no-unit no-vol"><input id="f-vol" value="0" readonly tabindex="-1"><span>sm³</span></div></div>
+          </div>
+        </section>
+
+        <section class="no-sec">
+          ${sec(3, '<rect x="3" y="7" width="13" height="8" rx="1.5"/><path d="M16 9h3l2 4"/><circle cx="7.5" cy="18" r="2"/><circle cx="17.5" cy="18" r="2"/>', 'Yetkazish', 'Kuryer, mashina va qo\'shimcha xizmatlar')}
+          <div class="order-grid2">
+            <div class="mini-row">
+              <label>Kuryer</label>
+              <select id="f-cour"><option value="">Avtomatik tanlansin</option>${couriers.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select>
+            </div>
+            ${vehicles.length ? `
+            <div class="mini-row">
+              <label>Mashina</label>
+              <select id="f-veh"><option value="">Tanlanmagan</option>${vehicles.map(v => `<option value="${v.id}">${esc(v.name)} · ${esc(v.plate)}${v.region ? ' · ' + esc(v.region) : ''}${v.driver ? ' (' + esc(v.driver) + ')' : ''}</option>`).join('')}</select>
+            </div>` : '<div></div>'}
+          </div>
+          <div class="order-grid2">
+            <div class="mini-row"><label>Qo'shimcha xizmat</label><div class="no-unit"><input id="f-extra" type="number" value="0" min="0" oninput="debounceQuote()"><span>so'm</span></div></div>
+            <div class="mini-row"><label>Izoh</label><input id="f-note" placeholder="Ixtiyoriy"></div>
+          </div>
+        </section>
+      </div>
+
+      <div class="order-pane">
+        <section class="no-sec">
+          ${sec(4, '<path d="M12 21s7-6.5 7-11.5a7 7 0 10-14 0C5 14.5 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.3"/>', 'Qabul qiluvchi', 'Viloyat tanlansa narx masofaga qarab hisoblanadi')}
+          <div class="order-grid2">
+            <div class="mini-row"><label>Telefon raqami</label><input id="f-rp" type="tel" data-phone placeholder="+998 90 123 45 67" onblur="lookupReceiver()"></div>
+            <div class="mini-row"><label>Qo'shimcha telefon</label><input id="f-rp2" type="tel" data-phone placeholder="Ixtiyoriy"></div>
+          </div>
+          <div class="mini-row"><label>Qabul qiluvchi ismi</label><input id="f-rn" placeholder="Ism Familiya"></div>
+          <div class="order-grid2">
+            <div class="mini-row">
+              <label>Viloyat</label>
+              <select id="f-rr" onchange="updateDistrictList(); updateQuote()"><option value="">— tanlang —</option>${regions.map(r => `<option>${esc(r)}</option>`).join('')}</select>
+            </div>
+            <div class="mini-row">
+              <label>Tuman / shahar</label>
+              <input id="f-rd" list="district-list" placeholder="Tanlang yoki yozing">
+              <datalist id="district-list"></datalist>
+            </div>
+          </div>
+          <div class="mini-row"><label>Manzil</label><input id="f-addr" placeholder="Ko'cha, uy, mo'ljal..."></div>
+          <div class="no-door" role="button" tabindex="0" onclick="toggleDoor()" onkeydown="if(event.key===' '||event.key==='Enter'){event.preventDefault();toggleDoor()}">
+            <div class="toggle-sw" id="f-door-sw"></div>
+            <span class="no-door-ic">${IC('<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>')}</span>
+            <span><b>Eshikkacha yetkazib berish</b><small>Kuryer manzilga olib boradi</small></span>
+          </div>
+          <input type="hidden" id="f-door" value="0">
+        </section>
+
+        <div class="receipt-box" id="receipt-box">
+          <div class="rb-head">
+            <div>
+              <div class="org">${esc(state.dict.org?.name || 'TezExpress')}</div>
+              <div class="meta">${esc(state.dict.org?.address || '')}${state.dict.org?.inn ? ' · INN ' + esc(state.dict.org.inn) : ''}</div>
+            </div>
+            <div class="rb-date">${new Date().toLocaleString('uz-UZ', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</div>
+          </div>
+          <div id="q-info" class="rb-info"></div>
+          <table>
+            <tr><td>Yetkazish tarifi</td><td id="q-tariff">0 so'm</td></tr>
+            <tr><td>Qadoq (paket/karobka)</td><td id="q-pkg">0 so'm</td></tr>
+            <tr><td>Eshikkacha yetkazish</td><td id="q-door">0 so'm</td></tr>
+            <tr><td>Qo'shimcha xizmat</td><td id="q-extra">0 so'm</td></tr>
+            <tr><td>QQS</td><td id="q-vat">0 so'm</td></tr>
+            <tr class="rb-sug"><td>Taklif narx</td><td id="q-suggest">0 so'm</td></tr>
+          </table>
+          <div class="rb-pay">
+            <div class="mini-row"><label>COD (naloplatejniy)</label><input id="f-cod" type="number" value="0" min="0"></div>
+            <div class="mini-row"><label>To'lov turi</label>
+              <select id="f-pay"><option>Naqd</option><option>Karta</option><option>Balans</option><option>To'lanmagan</option></select>
+            </div>
+          </div>
+          <div class="rb-total">
+            <span>Yakuniy summa</span>
+            <div class="rb-total-r">
+              <button type="button" class="rb-reset" onclick="resetToSuggested()" title="Taklif narxga qaytarish">${IC('<path d="M4 12a8 8 0 0113.7-5.7L20 8"/><path d="M20 4v4h-4"/><path d="M20 12a8 8 0 01-13.7 5.7L4 16"/><path d="M4 20v-4h4"/>')}</button>
               <input id="f-price" class="price-edit" type="number" value="0" oninput="state.priceDirty=true">
+              <span class="rb-cur">so'm</span>
             </div>
           </div>
           <div class="cashier">Kassir: ${esc(u.name)}</div>
         </div>
 
-        <div style="display:flex;gap:10px;margin-top:14px">
-          <button class="btn btn-primary" style="flex:1" onclick="createOrder()"><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M5 3h12l4 4v14H5z"/><path d="M8 3v6h8V3"/><path d="M7 14h10v6H7z"/></svg> Saqlash</button>
-          <button class="btn" style="background:var(--yellow);color:#fff" onclick="duplicateSender()"><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 3h6v3H9z"/><path d="M8.5 11h7M8.5 15h7"/></svg> Nusxalash</button>
+        <div class="no-actions">
+          <button class="btn btn-primary no-save" onclick="createOrder()">${IC('<path d="M5 3h12l4 4v14H5z"/><path d="M8 3v6h8V3"/><path d="M7 14h10v6H7z"/>')} Saqlash va chek chiqarish</button>
+          <button class="btn btn-outline" onclick="duplicateSender()" title="Shu yuboruvchidan yana bir jo'natma">${IC('<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 3h6v3H9z"/><path d="M8.5 11h7M8.5 15h7"/>')} Nusxalash</button>
         </div>
       </div>
     </div>
@@ -1486,13 +1501,13 @@ function updatePkgSizes() {
   const sizeSel = document.getElementById('f-pkg-size');
   const group = (state.dict.packaging || []).find(g => g.type === type);
   if (!group) {
-    sizeSel.innerHTML = '<option value="">— avval turini tanlang —</option>';
+    sizeSel.innerHTML = '<option value="">—</option>';
     sizeSel.disabled = true;
     updateQuote();
     return;
   }
   sizeSel.disabled = false;
-  sizeSel.innerHTML = '<option value="">— o\'lchamni tanlang —</option>' +
+  sizeSel.innerHTML = '<option value="">Tanlang</option>' +
     group.sizes.map(s => `<option value="${esc(s.size)}">${esc(s.size)} (${fmt(s.price)} so'm)</option>`).join('');
   updateQuote();
 }
