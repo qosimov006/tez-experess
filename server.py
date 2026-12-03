@@ -1558,6 +1558,30 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(200, {"ok": True})
 
         # ------ mijozlar ------
+        # ------ telefon bo'yicha eslab qolingan ism va oxirgi manzil (Yangi qabul uchun) ------
+        if method == "GET" and path == "/api/contacts/lookup":
+            if not self.need("admin", "operator", "manager", "cashier"):
+                return
+            ph = norm_phone(q.get("phone", [""])[0])
+            if not ph:
+                return self.err(400, "Telefon noto'g'ri")
+            as_recv = [o for o in db["orders"] if norm_phone(o.get("receiver_phone")) == ph]
+            as_send = [o for o in db["orders"] if norm_phone(o.get("sender_phone")) == ph]
+            last_r = max(as_recv, key=lambda o: o.get("created", ""), default=None)
+            last_s = max(as_send, key=lambda o: o.get("created", ""), default=None)
+            c = db["customers"].get(ph) or {}
+            # Eng so'nggi yozilgan ism: mijoz kartochkasi, bo'lmasa oxirgi buyurtmadagi ism
+            latest = max([x for x in (last_r, last_s) if x], key=lambda o: o.get("created", ""), default=None)
+            name = c.get("name") or (latest and (latest.get("receiver_name") if latest is last_r else latest.get("sender_name"))) or ""
+            last = None
+            if last_r:
+                last = {k: last_r.get(k, "") for k in ("receiver_region", "receiver_district", "receiver_branch",
+                                                         "address", "code", "created")}
+                last["door_delivery"] = bool(last_r.get("door_delivery"))
+                last["receiver_phone2"] = last_r.get("receiver_phone2", "")
+            return self.send_json(200, {"phone": ph, "found": bool(name or last), "name": name,
+                                        "sent": len(as_send), "received": len(as_recv), "last": last})
+
         if method == "GET" and path == "/api/customers":
             if not self.need("admin", "operator", "manager", "cashier"):
                 return

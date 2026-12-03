@@ -1323,9 +1323,10 @@ PAGES['new-order'] = async (u) => {
           ${sec(1, '<circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6"/>', 'Yuboruvchi', "Telefon bo'yicha eski mijoz avtomatik topiladi")}
           ${officeChip}
           <div class="order-grid2">
-            <div class="mini-row"><label>Telefon raqami</label><input id="f-sp" type="tel" data-phone placeholder="+998 90 123 45 67" onblur="lookupSender()"></div>
+            <div class="mini-row"><label>Telefon raqami</label><input id="f-sp" type="tel" data-phone placeholder="+998 90 123 45 67" oninput="phoneLookupSoon('s')" onblur="phoneLookupSoon('s', 0)"></div>
             <div class="mini-row"><label>Yuboruvchi ismi</label><input id="f-sn" placeholder="Ism Familiya"></div>
           </div>
+          <div class="lk-hint" id="lk-s" hidden></div>
         </section>
 
         <section class="no-sec">
@@ -1402,9 +1403,10 @@ PAGES['new-order'] = async (u) => {
         <section class="no-sec">
           ${sec(4, '<path d="M12 21s7-6.5 7-11.5a7 7 0 10-14 0C5 14.5 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.3"/>', 'Qabul qiluvchi', 'Viloyat tanlansa narx masofaga qarab hisoblanadi')}
           <div class="order-grid2">
-            <div class="mini-row"><label>Telefon raqami</label><input id="f-rp" type="tel" data-phone placeholder="+998 90 123 45 67" onblur="lookupReceiver()"></div>
+            <div class="mini-row"><label>Telefon raqami</label><input id="f-rp" type="tel" data-phone placeholder="+998 90 123 45 67" oninput="phoneLookupSoon('r')" onblur="phoneLookupSoon('r', 0)"></div>
             <div class="mini-row"><label>Qo'shimcha telefon</label><input id="f-rp2" type="tel" data-phone placeholder="Ixtiyoriy"></div>
           </div>
+          <div class="lk-hint" id="lk-r" hidden></div>
           <div class="mini-row"><label>Qabul qiluvchi ismi</label><input id="f-rn" placeholder="Ism Familiya"></div>
           <div class="order-grid2">
             <div class="mini-row">
@@ -1490,12 +1492,14 @@ function toggleContentCustom() {
   document.getElementById('f-content-custom-row').style.display = v === 'Boshqa' ? '' : 'none';
 }
 
+function setDoor(on) {
+  document.getElementById('f-door-sw').classList.toggle('on', on);
+  const h = document.getElementById('f-door');
+  h.value = on ? '1' : '0';
+  h.dataset.auto = '';
+}
 function toggleDoor() {
-  const sw = document.getElementById('f-door-sw');
-  const hidden = document.getElementById('f-door');
-  const on = !sw.classList.contains('on');
-  sw.classList.toggle('on', on);
-  hidden.value = on ? '1' : '0';
+  setDoor(document.getElementById('f-door').value !== '1');
   updateQuote();
 }
 
@@ -1596,7 +1600,9 @@ function setReceiverBranch(b) {
   document.getElementById('f-rbr').value = b ? b.code : '';
   const lbl = document.getElementById('f-rbr-label');
   lbl.textContent = b ? `${b.code} - ${b.name}` : 'Filialni tanlang';
-  document.getElementById('f-rbr-btn').classList.toggle('has', !!b);
+  const btn = document.getElementById('f-rbr-btn');
+  btn.classList.toggle('has', !!b);
+  btn.dataset.auto = ''; btn.classList.remove('lk-auto');
 }
 
 function openBranchPick() {
@@ -1694,38 +1700,118 @@ function resetToSuggested() {
   toast('Narx taklif bo\'yicha tiklandi', 'success');
 }
 
-async function lookupSender() {
-  const phone = document.getElementById('f-sp').value.replace(/\D/g, '').slice(-9);
-  if (phone.length < 9) return;
-  try {
-    const list = await api('/customers?q=' + phone);
-    const match = list.find(c => c.phone.replace(/\D/g, '').endsWith(phone));
-    if (match && !document.getElementById('f-sn').value) {
-      document.getElementById('f-sn').value = match.name;
-      toast(`📇 Topildi: ${match.name}`, 'success');
+// ----- Telefon bo'yicha eslab qolish: ism (yuboruvchi/oluvchi) va oluvchining oxirgi manzili -----
+// Faqat bo'sh yoki avval avtomatik to'ldirilgan maydonlar yoziladi — operator qo'lda yozganini bosib ketmaydi.
+const _lkTimers = {}, _lkLast = {};
+function phoneLookupSoon(kind, delay = 250) {
+  clearTimeout(_lkTimers[kind]);
+  _lkTimers[kind] = setTimeout(() => phoneLookup(kind), delay);
+}
+function autoSet(id, value) {
+  const el = document.getElementById(id);
+  if (!el || value == null || value === '') return false;
+  if (el.value && el.dataset.auto !== '1') return false;   // qo'lda yozilgan — tegmaymiz
+  el.value = value;
+  el.dataset.auto = '1';
+  el.classList.add('lk-auto');
+  if (!el._lkBound) {
+    el._lkBound = true;
+    el.addEventListener('input', () => { el.dataset.auto = ''; el.classList.remove('lk-auto'); });
+    el.addEventListener('change', () => { el.dataset.auto = ''; el.classList.remove('lk-auto'); });
+  }
+  return true;
+}
+function clearAuto(ids) {
+  ids.forEach(id => {
+    const el = document.getElementById(id);
+    if (el && el.dataset.auto === '1') { el.value = ''; el.dataset.auto = ''; el.classList.remove('lk-auto'); }
+  });
+}
+const LK_S_FIELDS = ['f-sn'];
+const LK_R_FIELDS = ['f-rn', 'f-rp2', 'f-rr', 'f-rd', 'f-addr'];
+
+async function phoneLookup(kind) {
+  const inp = document.getElementById(kind === 's' ? 'f-sp' : 'f-rp');
+  const hint = document.getElementById('lk-' + kind);
+  if (!inp || !hint) return;
+  const digits = inp.value.replace(/\D/g, '');
+  const full = digits.length === 12 ? digits : '';
+  if (full === _lkLast[kind]) return;
+  // Raqam o'zgardi — avvalgi raqamdan avtomatik to'lgan narsalarni olib tashlaymiz
+  if (_lkLast[kind]) {
+    clearAuto(kind === 's' ? LK_S_FIELDS : LK_R_FIELDS);
+    if (kind === 'r' && document.getElementById('f-rbr-btn')?.dataset.auto === '1') setReceiverBranch(null);
+    if (kind === 'r' && document.getElementById('f-door')?.dataset.auto === '1') { setDoor(false); }
+    if (kind === 'r') updateQuote();
+  }
+  _lkLast[kind] = full;
+  hint.hidden = true;
+  if (!full) return;
+  let r;
+  try { r = await api('/contacts/lookup?phone=' + full); } catch (e) { return; }
+  if (_lkLast[kind] !== full) return;   // bu orada raqam o'zgargan
+  if (!r.found) {
+    hint.innerHTML = `${DI.plus || ''} <span>Yangi mijoz — ma'lumotlari saqlangandan keyin eslab qolinadi</span>`;
+    hint.className = 'lk-hint new'; hint.hidden = false;
+    return;
+  }
+  if (kind === 's') {
+    autoSet('f-sn', r.name);
+    hint.innerHTML = `<b>${esc(r.name)}</b><span>Doimiy mijoz · ${r.sent} ta yuborgan, ${r.received} ta olgan</span>`;
+    hint.className = 'lk-hint'; hint.hidden = false;
+    return;
+  }
+  autoSet('f-rn', r.name);
+  const L = r.last;
+  let where = '';
+  if (L) {
+    if (L.receiver_phone2) autoSet('f-rp2', fmtPhone(L.receiver_phone2));
+    const rr = document.getElementById('f-rr');
+    const regionChanged = L.receiver_region && (!rr.value || rr.dataset.auto === '1') && rr.value !== L.receiver_region;
+    autoSet('f-rr', L.receiver_region);
+    autoSet('f-rd', L.receiver_district);
+    if (L.address && !/^Filial:/i.test(L.address)) autoSet('f-addr', L.address);
+    const code = (String(L.receiver_branch || '').match(/^\s*(\d+)/) || [])[1];
+    const b = code && (state.dict.branches || []).find(x => x.code === code);
+    const btn = document.getElementById('f-rbr-btn');
+    if (b && (!document.getElementById('f-rbr').value || btn.dataset.auto === '1')) {
+      setReceiverBranch(b); btn.dataset.auto = '1'; btn.classList.add('lk-auto');
     }
-  } catch (e) { /* jim */ }
+    const door = document.getElementById('f-door');
+    if (L.door_delivery && door.value !== '1') { setDoor(true); door.dataset.auto = '1'; }
+    if (regionChanged || L.door_delivery) updateQuote();
+    where = [L.receiver_region, L.receiver_district, b ? `${b.code} - ${b.name}` : '', L.door_delivery ? 'eshikkacha' : '']
+      .filter(Boolean).join(' · ');
+  }
+  hint.innerHTML = `<b>${esc(r.name || 'Mijoz')}</b><span>${L ? `Oxirgi marta: ${esc(where)} (${esc(uzDate ? uzDate(L.created) : L.created.slice(0, 10))})` : `${r.sent} ta yuborgan`}</span>
+    ${L ? `<button type="button" class="lk-clear" onclick="clearReceiverAuto()">Boshqa manzil</button>` : ''}`;
+  hint.className = 'lk-hint'; hint.hidden = false;
 }
 
-async function lookupReceiver() {
-  const phone = document.getElementById('f-rp').value.replace(/\D/g, '').slice(-9);
-  if (phone.length < 9) return;
-  try {
-    const list = await api('/customers?q=' + phone);
-    const match = list.find(c => c.phone.replace(/\D/g, '').endsWith(phone));
-    if (match) {
-      if (!document.getElementById('f-rn').value) document.getElementById('f-rn').value = match.name;
-      if (!document.getElementById('f-addr').value && match.address) document.getElementById('f-addr').value = match.address;
-      toast(`📇 Topildi: ${match.name}`, 'success');
-    }
-  } catch (e) { /* jim */ }
+function clearReceiverAuto() {
+  clearAuto(['f-rp2', 'f-rr', 'f-rd', 'f-addr']);
+  const btn = document.getElementById('f-rbr-btn');
+  if (btn?.dataset.auto === '1') { setReceiverBranch(null); }
+  const door = document.getElementById('f-door');
+  if (door?.dataset.auto === '1') setDoor(false);
+  updateQuote();
+  document.getElementById('f-rr').focus();
 }
+
+// Eski nomlar (boshqa joylardan chaqirilsa ishlasin)
+function lookupSender() { phoneLookupSoon('s', 0); }
+function lookupReceiver() { phoneLookupSoon('r', 0); }
+window.phoneLookupSoon = phoneLookupSoon;
+window.clearReceiverAuto = clearReceiverAuto;
 
 function duplicateSender() {
   // Yuboruvchi ma'lumotlarini saqlab, qabul qiluvchi va narxni tozalaydi (tez-tez bitta mijoz bir nechta parcha yuboradi)
   ['f-rn', 'f-rp', 'f-rp2', 'f-addr', 'f-rd', 'f-cod'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
   document.getElementById('f-rr').value = '';
   setReceiverBranch(null);
+  _lkLast.r = '';
+  const lkr = document.getElementById('lk-r'); if (lkr) lkr.hidden = true;
+  LK_R_FIELDS.forEach(id => { const el = document.getElementById(id); if (el) { el.dataset.auto = ''; el.classList.remove('lk-auto'); } });
   state.priceDirty = false;
   updateQuote();
   document.getElementById('f-rn').focus();
