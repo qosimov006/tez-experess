@@ -1023,6 +1023,36 @@ input:focus, select:focus, textarea:focus {
   .rb-total { flex-wrap: wrap; }
 }
 
+/* ----- Ochiladigan ro'yxat (tumanlar / filiallar) ----- */
+.pk-field { position: relative; }
+.pk-field input { padding-right: 30px !important; }
+.pk-field .pk-caret { position: absolute; right: 9px; top: 50%; transform: translateY(-50%); pointer-events: none; }
+.pk-caret { color: var(--ink3); display: flex; font-size: 14px; }
+.pk-btn { width: 100%; height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 10px;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--bg2); color: var(--ink3);
+  font: inherit; font-size: 12.5px; cursor: pointer; text-align: left; }
+.pk-btn:hover, .pk-btn:focus-visible { border-color: var(--brand); outline: none; }
+.pk-btn.has { color: var(--ink); font-weight: 600; }
+.pk-btn-ic { color: var(--brand); display: flex; font-size: 14px; }
+.pk-btn-t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pk-pop { position: fixed; z-index: 1200; display: flex; flex-direction: column; overflow: hidden;
+  background: var(--bg2); border: 1px solid var(--border); border-radius: 12px;
+  box-shadow: 0 18px 40px rgba(15,23,42,.22), 0 2px 6px rgba(15,23,42,.08); animation: pk-in .12s ease-out; }
+@keyframes pk-in { from { opacity: 0; transform: translateY(-4px); } }
+.pk-head { display: flex; align-items: center; gap: 8px; padding: 9px 12px; background: var(--navy); color: #fff; flex-shrink: 0; }
+.pk-title { font-weight: 700; font-size: 13px; }
+.pk-count { background: rgba(255,255,255,.18); border-radius: 10px; padding: 1px 8px; font-size: 11px; font-weight: 700; }
+.pk-x { margin-left: auto; background: none; border: none; color: rgba(255,255,255,.7); font-size: 20px; line-height: 1; cursor: pointer; padding: 0 2px; }
+.pk-x:hover { color: #fff; }
+.pk-list { overflow-y: auto; overscroll-behavior: contain; }
+.pk-item { padding: 9px 14px; border-bottom: 1px solid var(--border); cursor: pointer; }
+.pk-item:last-child { border-bottom: none; }
+.pk-item:hover, .pk-item.act { background: var(--bg3); }
+.pk-item.sel { background: color-mix(in srgb, var(--brand) 10%, transparent); box-shadow: inset 3px 0 0 var(--brand); }
+.pk-it { font-weight: 700; font-size: 12.5px; color: var(--ink); }
+.pk-is { font-size: 11.5px; color: var(--ink3); margin-top: 2px; line-height: 1.35; }
+.pk-empty { padding: 16px 14px; font-size: 12px; color: var(--ink3); text-align: center; }
+
 .order-actions { display: flex; justify-content: space-between; padding: 14px 20px; border-top: 1px solid var(--border); background: var(--bg3); }
 
 @media (max-width: 900px) {

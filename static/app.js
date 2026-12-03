@@ -1413,9 +1413,20 @@ PAGES['new-order'] = async (u) => {
             </div>
             <div class="mini-row">
               <label>Tuman / shahar</label>
-              <input id="f-rd" list="district-list" placeholder="Tanlang yoki yozing">
-              <datalist id="district-list"></datalist>
+              <div class="pk-field">
+                <input id="f-rd" placeholder="Tanlang yoki yozing" autocomplete="off" onfocus="openDistrictPick()" onclick="openDistrictPick()" oninput="openDistrictPick()">
+                <span class="pk-caret">${IC('<path d="M6 9l6 6 6-6"/>')}</span>
+              </div>
             </div>
+          </div>
+          <div class="mini-row">
+            <label>Qabul qilish filiali</label>
+            <button type="button" class="pk-btn" id="f-rbr-btn" onclick="openBranchPick()">
+              <span class="pk-btn-ic">${IC('<rect x="4" y="2" width="16" height="20" rx="1"/><path d="M9 7h1M14 7h1M9 11h1M14 11h1M9 15h1M14 15h1"/><path d="M10 22v-4h4v4"/>')}</span>
+              <span class="pk-btn-t" id="f-rbr-label">Filialni tanlang</span>
+              <span class="pk-caret">${IC('<path d="M6 9l6 6 6-6"/>')}</span>
+            </button>
+            <input type="hidden" id="f-rbr" value="">
           </div>
           <div class="mini-row"><label>Manzil</label><input id="f-addr" placeholder="Ko'cha, uy, mo'ljal..."></div>
           <div class="no-door" role="button" tabindex="0" onclick="toggleDoor()" onkeydown="if(event.key===' '||event.key==='Enter'){event.preventDefault();toggleDoor()}">
@@ -1489,11 +1500,131 @@ function toggleDoor() {
 }
 
 function updateDistrictList() {
+  // Viloyat o'zgarsa — tanlangan filial boshqa viloyatniki bo'lsa, tozalaymiz
   const region = document.getElementById('f-rr').value;
-  const list = document.getElementById('district-list');
-  const districts = (state.dict.regions && state.dict.regions[region]) || [];
-  list.innerHTML = districts.map(d => `<option value="${esc(d)}">`).join('');
+  const code = document.getElementById('f-rbr')?.value;
+  const b = code && (state.dict.branches || []).find(x => x.code === code);
+  if (b && b.region !== region) setReceiverBranch(null);
+  if (!region || document.getElementById('f-rbr').value) return;
+  // Viloyatda bitta ofis bo'lsa — o'zi tanlanadi; bir nechta bo'lsa — ro'yxat ochiladi
+  const inRegion = (state.dict.branches || []).filter(x => x.active !== false && x.region === region);
+  if (inRegion.length === 1) setReceiverBranch(inRegion[0]);
+  else if (inRegion.length > 1) setTimeout(openBranchPick, 0);
 }
+
+// ----- Ochiladigan ro'yxat (popover): tumanlar va filiallar uchun -----
+let _pick = null;
+function closePick() {
+  if (!_pick) return;
+  _pick.el.remove();
+  document.removeEventListener('mousedown', _pick.outside, true);
+  document.removeEventListener('keydown', _pick.key, true);
+  window.removeEventListener('resize', _pick.place);
+  document.querySelector('.content')?.removeEventListener('scroll', _pick.place);
+  _pick = null;
+}
+function openPick(anchor, { id, title, items, empty, onPick }) {
+  if (_pick && _pick.id === id) { _pick.render(items); return; }
+  closePick();
+  const el = document.createElement('div');
+  el.className = 'pk-pop';
+  el.innerHTML = `<div class="pk-head"><span class="pk-title">${title}</span><span class="pk-count"></span>
+    <button type="button" class="pk-x" aria-label="Yopish">&times;</button></div><div class="pk-list" role="listbox"></div>`;
+  document.body.appendChild(el);
+  const list = el.querySelector('.pk-list');
+  let cur = [], active = -1;
+  const render = its => {
+    cur = its; active = -1;
+    el.querySelector('.pk-count').textContent = its.length;
+    list.innerHTML = its.length ? its.map((it, i) => `
+      <div class="pk-item${it.selected ? ' sel' : ''}" role="option" data-i="${i}">
+        <div class="pk-it">${esc(it.title)}</div>${it.sub ? `<div class="pk-is">${esc(it.sub)}</div>` : ''}
+      </div>`).join('') : `<div class="pk-empty">${esc(empty || "Ro'yxat bo'sh")}</div>`;
+  };
+  const hi = i => {
+    const nodes = list.querySelectorAll('.pk-item');
+    if (!nodes.length) return;
+    active = (i + nodes.length) % nodes.length;
+    nodes.forEach((n, k) => n.classList.toggle('act', k === active));
+    nodes[active].scrollIntoView({ block: 'nearest' });
+  };
+  const place = () => {
+    const r = anchor.getBoundingClientRect();
+    const w = Math.min(Math.max(r.width, 300), window.innerWidth - 16);
+    const left = Math.min(Math.max(8, r.left), window.innerWidth - w - 8);
+    const below = window.innerHeight - r.bottom - 12;
+    el.style.width = w + 'px';
+    el.style.left = left + 'px';
+    if (below < 220 && r.top > below) { el.style.top = ''; el.style.bottom = (window.innerHeight - r.top + 6) + 'px'; el.style.maxHeight = Math.min(380, r.top - 16) + 'px'; }
+    else { el.style.bottom = ''; el.style.top = (r.bottom + 6) + 'px'; el.style.maxHeight = Math.min(380, below) + 'px'; }
+  };
+  const pick = i => { const it = cur[i]; if (!it) return; closePick(); onPick(it); };
+  list.addEventListener('mousedown', e => {
+    const n = e.target.closest('.pk-item'); if (!n) return;
+    e.preventDefault(); pick(+n.dataset.i);
+  });
+  el.querySelector('.pk-x').onclick = closePick;
+  const outside = e => { if (!el.contains(e.target) && !anchor.contains(e.target)) closePick(); };
+  const key = e => {
+    if (e.key === 'Escape') { closePick(); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); hi(active + 1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); hi(active - 1); }
+    else if (e.key === 'Enter' && active >= 0) { e.preventDefault(); pick(active); }
+  };
+  document.addEventListener('mousedown', outside, true);
+  document.addEventListener('keydown', key, true);
+  window.addEventListener('resize', place);
+  document.querySelector('.content')?.addEventListener('scroll', place);
+  _pick = { id, el, render, outside, key, place };
+  render(items); place();
+}
+
+function openDistrictPick() {
+  const inp = document.getElementById('f-rd');
+  const region = document.getElementById('f-rr').value;
+  const all = (state.dict.regions && state.dict.regions[region]) || [];
+  const q = lsFold(inp.value.trim());
+  const items = all.filter(d => !q || lsFold(d).includes(q)).map(d => ({ value: d, title: d, selected: d === inp.value }));
+  openPick(inp.parentElement, {
+    id: 'district', title: (region ? 'Tumanlar' : 'Tuman / shahar') + " ro'yxati", items,
+    empty: region ? 'Mos tuman topilmadi — yozib qoldirishingiz mumkin' : 'Avval viloyatni tanlang',
+    onPick: it => { inp.value = it.value; },
+  });
+}
+
+function setReceiverBranch(b) {
+  document.getElementById('f-rbr').value = b ? b.code : '';
+  const lbl = document.getElementById('f-rbr-label');
+  lbl.textContent = b ? `${b.code} - ${b.name}` : 'Filialni tanlang';
+  document.getElementById('f-rbr-btn').classList.toggle('has', !!b);
+}
+
+function openBranchPick() {
+  const region = document.getElementById('f-rr').value;
+  const district = document.getElementById('f-rd').value;
+  const code = document.getElementById('f-rbr').value;
+  let list = (state.dict.branches || []).filter(b => b.active !== false && (!region || b.region === region));
+  // Tanlangan tumandagilar birinchi chiqsin
+  list = list.slice().sort((a, b) => (b.district === district) - (a.district === district) || a.code.localeCompare(b.code));
+  const items = list.map(b => ({
+    value: b.code, b, selected: b.code === code,
+    title: `${b.code} - ${b.name}`,
+    sub: [b.street ? `${b.district || b.region}, ${b.street}` : b.address, b.phone].filter(Boolean).join(' · '),
+  }));
+  openPick(document.getElementById('f-rbr-btn'), {
+    id: 'branch', title: "Filiallar ro'yxati", items,
+    empty: 'Bu viloyatda filial yo\'q',
+    onPick: it => {
+      const b = it.b;
+      setReceiverBranch(b);
+      const rr = document.getElementById('f-rr');
+      if (rr.value !== b.region) { rr.value = b.region; updateQuote(); }
+      if (!document.getElementById('f-rd').value && b.district) document.getElementById('f-rd').value = b.district;
+    },
+  });
+}
+window.openDistrictPick = openDistrictPick;
+window.openBranchPick = openBranchPick;
 
 // Qadoqlash: turi tanlanganda o'lcham menyusi o'sha turga mos to'ldiriladi (Paket -> S/M/L/XL, Qutisi -> 0.3/0.5/1...)
 function updatePkgSizes() {
@@ -1594,6 +1725,7 @@ function duplicateSender() {
   // Yuboruvchi ma'lumotlarini saqlab, qabul qiluvchi va narxni tozalaydi (tez-tez bitta mijoz bir nechta parcha yuboradi)
   ['f-rn', 'f-rp', 'f-rp2', 'f-addr', 'f-rd', 'f-cod'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
   document.getElementById('f-rr').value = '';
+  setReceiverBranch(null);
   state.priceDirty = false;
   updateQuote();
   document.getElementById('f-rn').focus();
@@ -1615,6 +1747,7 @@ async function createOrder() {
     receiver_phone2: document.getElementById('f-rp2').value,
     receiver_region: document.getElementById('f-rr').value,
     receiver_district: document.getElementById('f-rd').value,
+    receiver_branch: document.getElementById('f-rbr').value ? document.getElementById('f-rbr-label').textContent : '',
     address: document.getElementById('f-addr').value,
     product: product,
     package: packageValue(),
