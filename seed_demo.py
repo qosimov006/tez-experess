@@ -1,0 +1,319 @@
+"""Demo (namunaviy) jo'natmalar: so'nggi N kunning har biriga, bugunni ham qo'shib.
+
+Server muhit o'zgaruvchilari bilan, xizmat TO'XTATILGAN holda ishga tushiring:
+  python3 seed_demo.py [kunlar=120]
+
+Qayta ishga tushirish xavfsiz: har kun uchun maqsadli son bor, faqat yetishmagani qo'shiladi.
+Qo'shilgan buyurtmalar "demo": true bilan belgilanadi.
+"""
+import math
+import os
+import random
+import sys
+import time
+from datetime import datetime, timedelta
+
+if hasattr(time, "tzset"):  # faqat Linux: Windows "Asia/Tashkent" ni tushunmay UTC ga o'tib ketadi
+    os.environ.setdefault("TZ", "Asia/Tashkent")
+    time.tzset()
+
+import cloud
+import storage
+
+MALE = ["Aziz", "Jasur", "Sardor", "Bobur", "Otabek", "Sherzod", "Jamshid", "Akmal", "Rustam", "Ulug'bek"]
+FEMALE = ["Dilnoza", "Malika", "Nigora", "Gulnora", "Feruza", "Madina", "Zarina", "Shahnoza", "Kamola", "Sevara"]
+LAST = ["Karimov", "Rahimov", "Toshev", "Yusupov", "Aliyev", "Nazarov", "Islomov", "Qodirov",
+        "Ergashev", "Saidov", "Xolmatov", "Abdullayev", "Mirzayev", "Sobirov", "Tursunov"]
+
+
+def person(rng):
+    if rng.random() < 0.5:
+        return "%s %s" % (rng.choice(MALE), rng.choice(LAST))
+    return "%s %sa" % (rng.choice(FEMALE), rng.choice(LAST))
+STREETS = ["Amir Temur", "Mustaqillik", "Navoiy", "Bobur", "Istiqlol", "Do'stlik", "Bunyodkor", "Mirzo Ulug'bek"]
+CANCEL = ["Qabul qiluvchi rad etdi", "Manzil noto'g'ri", "Yuboruvchi bekor qildi"]
+
+
+def fmt(dt):
+    return dt.strftime("%Y-%m-%d %H:%M")
+
+
+def quote(db, region, weight, category, package):
+    t = db["settings"]
+    reg = t.get("region_prices", {}).get(region)
+    base = reg["price"] if reg else t["base"]
+    pct = next((c["pct"] for c in t.get("categories", []) if c["name"] == category), 0)
+    tariff = math.ceil((base + t["per_kg"] * max(0, weight - t["free_kg"])) * (1 + pct / 100.0) / t["round_to"] - 1e-9) * t["round_to"]
+    pkg = 0
+    if package:
+        ptype, size = package.split(" - ", 1)
+        g = next((g for g in db["dict"].get("packaging", []) if g["type"] == ptype), None)
+        pkg = next((s["price"] for s in (g or {}).get("sizes", []) if s["size"] == size), 0)
+    net = tariff + pkg
+    return net + int(math.floor(net * t["vat"] / 100 + 0.5))
+
+
+def make_order(db, rng, oid, created, now, op=None, branch=None):
+    ops = [u for u in db["users"] if u["role"] == "operator" and u.get("active", True)]
+    couriers = [u for u in db["users"] if u["role"] == "courier" and u.get("active", True)]
+    branches = {b["code"]: b for b in db["dict"]["branches"]}
+    op = op or rng.choice(ops)
+    br = branches.get(branch or op.get("branch")) or rng.choice(list(branches.values()))
+    regions = list(db["settings"]["region_prices"])
+    region = rng.choice(regions[:4] * 3 + regions)  # Toshkent atrofi ko'proq
+    district = rng.choice(db["dict"]["regions"].get(region) or [""])
+    cats = [c["name"] for c in db["settings"].get("categories", [])] or [""]
+    category = rng.choices(cats, weights=[4, 3, 2, 1] if len(cats) == 4 else None)[0]
+    pk = rng.choice([g for g in db["dict"].get("packaging", []) if g["type"] in ("Tez Paket", "Tez Qutisi")] or [None])
+    package = "%s - %s" % (pk["type"], rng.choice(pk["sizes"])["size"]) if pk and rng.random() < 0.6 else ""
+    weight = round(rng.choice([0.3, 0.5, 1, 1.5, 2, 3, 5, 8, 12]) * rng.uniform(0.8, 1.2), 1)
+    sender, receiver = person(rng), person(rng)
+    sp, rp = ("+99890%07d" % rng.randrange(10 ** 7), "+99891%07d" % rng.randrange(10 ** 7))
+    address = "%s, %s ko'chasi %d-uy" % (district or region, rng.choice(STREETS), rng.randint(1, 120))
+    courier = rng.choice(couriers) if couriers else None
+    vehicles = [v for v in db.get("vehicles", []) if v.get("active", True)]
+    veh = rng.choice(vehicles) if vehicles and rng.random() < 0.7 else None
+
+    age = (now.date() - created.date()).days
+    r = rng.random()
+    if age >= 3:
+        status = "Yetkazildi" if r < 0.85 else "Bekor qilindi" if r < 0.9 else "Yo'lda"
+    elif age >= 1:
+        status = "Yetkazildi" if r < 0.5 else "Yo'lda" if r < 0.85 else "Qabul qilindi"
+    else:
+        status = "Qabul qilindi" if r < 0.6 else "Yo'lda"
+
+    hist = [{"status": "Qabul qilindi", "time": fmt(created), "by": op["name"]}]
+    t = created
+    if status in ("Yo'lda", "Yetkazildi"):
+        t = min(now, created + timedelta(hours=rng.randint(1, 5)))
+        hist.append({"status": "Yo'lda", "time": fmt(t), "by": courier["name"] if courier else op["name"]})
+    if status == "Yetkazildi":
+        t = min(now, t + timedelta(hours=rng.randint(4, 40)))
+        hist.append({"status": "Yetkazildi", "time": fmt(t), "by": courier["name"] if courier else op["name"]})
+    reason = ""
+    if status == "Bekor qilindi":
+        reason = rng.choice(CANCEL)
+        hist.append({"status": "Bekor qilindi", "time": fmt(created + timedelta(hours=rng.randint(2, 30))),
+                     "by": op["name"], "note": reason})
+
+    o = {"sender_name": sender, "sender_phone": sp, "receiver_name": receiver, "receiver_phone": rp,
+         "product": rng.choice(db["dict"].get("contents") or ["Boshqa"]),
+         "sender_region": br.get("region", ""), "sender_district": br.get("district", ""),
+         "sender_branch": "%s - %s" % (br["code"], br["name"]),
+         "receiver_region": region, "receiver_district": district, "address": address,
+         "category": category, "package": package, "weight": weight, "quantity": 1,
+         "length": 0, "width": 0, "height": 0, "volume_cm3": 0, "extra_service": 0, "door_delivery": False,
+         "price": float(quote(db, region, weight, category, package)), "payer": "Yuboruvchi",
+         "payment_type": rng.choice(["Naqd", "Naqd", "Karta"]), "cod": 0, "note": "",
+         "id": oid, "code": "TEZ-%05d" % oid, "status": status, "courier_id": courier["id"] if courier else None,
+         "cancel_reason": reason, "created": fmt(created), "created_by": op["name"], "created_by_id": op["id"],
+         "pickup_code": "%04d" % rng.randrange(10000), "history": hist, "demo": True}
+    if veh:
+        o["vehicle_id"], o["vehicle"] = veh["id"], "%s · %s" % (veh["name"], veh["plate"])
+    for name, phone, addr in ((sender, sp, ""), (receiver, rp, address)):
+        c = db["customers"].setdefault(phone, {"phone": phone, "name": name, "address": addr, "orders": 0,
+                                               "created": fmt(created), "balance": 0, "ledger": []})
+        c["orders"] = c.get("orders", 0) + 1
+        c["last"] = fmt(created)
+    return o
+
+
+def seed_cod(db, now):
+    """Demo jo'natmalarning ~30% iga COD: yetkazilganida kuryer yig'gan, 3 kundan eskisi yuboruvchiga to'langan."""
+    cashier = next((u["name"] for u in db["users"] if u["role"] == "cashier"), "Kassir")
+    couriers = {u["id"]: u["name"] for u in db["users"] if u["role"] == "courier"}
+    n = 0
+    for o in db["orders"]:
+        if not o.get("demo") or "cod_seeded" in o:
+            continue
+        o["cod_seeded"] = True
+        rng = random.Random("cod-%d" % o["id"])
+        if rng.random() > 0.3 or o["status"] == "Bekor qilindi":
+            continue
+        o["cod"] = rng.choice([50, 80, 120, 150, 200, 250, 350, 450, 600, 800, 1200, 1500]) * 1000
+        o["payment_type"] = "Naqd"
+        n += 1
+        done = next((h["time"] for h in o["history"] if h["status"] == "Yetkazildi"), None)
+        if not done:
+            continue
+        o["cod_collected"] = o["cod"]
+        o["cod_collected_at"] = done
+        o["cod_collected_by"] = couriers.get(o.get("courier_id"), "Kuryer")
+        paid = datetime.strptime(done, "%Y-%m-%d %H:%M") + timedelta(days=rng.randint(1, 3), hours=rng.randint(0, 5))
+        if paid < now - timedelta(hours=2):
+            o["cod_paid_out"] = True
+            o["cod_paid_out_at"] = fmt(paid)
+            o["cod_paid_out_by"] = cashier
+    return n
+
+
+def seed_handovers(db, now):
+    """Smena kassalari: 14 kunlik qabul tarixi, kutilayotgan 3 ta topshiriq va qarzlar (bir marta)."""
+    shifts = db.setdefault("shifts", [])
+    if any(s.get("demo") for s in shifts):
+        return 0
+    debts = db.setdefault("cash_debts", [])
+    cashier = next((u for u in db["users"] if u["role"] == "cashier"), {"id": 0, "name": "Kassir"})
+    ops = {u["username"]: u for u in db["users"] if u["role"] == "operator" and u.get("active", True)}
+    # Menejerlarga biriktirilgan filiallar: qarz xabari o'sha filial menejeriga borishi ko'rinsin
+    branches = [b for u in db["users"] if u["role"] == "manager" for b in (u.get("branches") or [])] \
+        or [b["code"] for b in db["dict"]["branches"]]
+    rng = random.Random("handovers")
+    nid = [max([s["id"] for s in shifts] or [0])]
+
+    def add_shift(op, day, expected, handover, received=None, recv_at=None):
+        nid[0] += 1
+        start = datetime.combine(day, datetime.min.time()) + timedelta(hours=9, minutes=rng.randint(0, 30))
+        end = start + timedelta(hours=rng.randint(8, 10))
+        branch = op.get("branch") or branches[sum(map(ord, op["username"])) % len(branches)]
+        s = {"id": nid[0], "code": "S-%05d" % nid[0], "user_id": op["id"], "user": op["name"], "branch": branch,
+             "start": fmt(start), "end": fmt(end), "status": "Yopilgan", "orders": rng.randint(6, 25),
+             "sum": expected + rng.randint(0, 8) * 50000, "by_payment": {"Naqd": expected},
+             "cash_expected": expected, "cash": expected, "diff": 0, "note": "", "codes": [],
+             "handover": handover, "demo": True}
+        if handover == "accepted":
+            s.update(received=received, received_at=fmt(recv_at or end + timedelta(minutes=40)),
+                     received_by=cashier["name"], received_by_id=cashier["id"], shortage=max(0, expected - received))
+        shifts.append(s)
+        return s
+
+    names = [n for n in ("operator", "Zikirilo", "dilshoda", "gulbahor", "nurbek", "komil", "shavkat") if n in ops]
+    for i in range(14, 1, -1):
+        day = (now - timedelta(days=i)).date()
+        for n in rng.sample(names, k=min(3, len(names))):
+            exp = rng.randint(6, 50) * 50000
+            short = 0 if n != "komil" or i != 9 else 80000
+            add_shift(ops[n], day, exp, "accepted", exp - short)
+            if short:
+                debts.append({"id": len(debts) + 1, "user_id": ops[n]["id"], "user": ops[n]["name"],
+                              "branch": shifts[-1]["branch"], "shift_id": shifts[-1]["id"],
+                              "shift_code": shifts[-1]["code"], "amount": short, "paid": short,
+                              "payments": [{"amount": short, "time": fmt(now - timedelta(days=i - 1)), "cashier": cashier["name"]}],
+                              "status": "Yopilgan", "created": shifts[-1]["received_at"],
+                              "closed_at": fmt(now - timedelta(days=i - 1)), "cashier": cashier["name"], "demo": True})
+    yesterday = (now - timedelta(days=1)).date()
+    for n in ("dilshoda", "gulbahor", "nurbek"):
+        if n in ops:
+            add_shift(ops[n], yesterday, rng.randint(10, 40) * 50000, "pending")
+    if "shavkat" in ops:
+        s = add_shift(ops["shavkat"], (now - timedelta(days=2)).date(), 1450000, "accepted", 1300000)
+        s["branch"] = branches[1 % len(branches)]
+        debts.append({"id": len(debts) + 1, "user_id": s["user_id"], "user": s["user"], "branch": s["branch"],
+                      "shift_id": s["id"], "shift_code": s["code"], "amount": 150000, "paid": 50000,
+                      "payments": [{"amount": 50000, "time": fmt(now - timedelta(days=1, hours=3)), "cashier": cashier["name"]}],
+                      "status": "Ochiq", "created": s["received_at"], "cashier": cashier["name"], "demo": True})
+    return nid[0]
+
+
+def seed_operator_shifts(db, now, min_closed=5, days=10):
+    """Smenalari kam operatorlarga: so'nggi kunlarda jo'natmali smenalar tarixi; ochiq bo'sh smenaga — bugungi jo'natmalar."""
+    shifts = db.setdefault("shifts", [])
+    cashier = next((u for u in db["users"] if u["role"] == "cashier"), {"id": 0, "name": "Kassir"})
+    branch_codes = [b["code"] for b in db["dict"]["branches"]]
+    added_orders = 0
+
+    def add_orders(op, branch, start, end, rng, n):
+        nonlocal added_orders
+        made = []
+        span = max(1, int((end - start).total_seconds() // 60) - 10)
+        for k in range(n):
+            created = start + timedelta(minutes=5 + rng.randrange(span))
+            oid = db["next_order"]
+            db["next_order"] += 1
+            o = make_order(db, rng, oid, created, now, op=op, branch=branch)
+            db["orders"].append(o)
+            made.append(o)
+            added_orders += 1
+        return made
+
+    for op in [u for u in db["users"] if u["role"] == "operator" and u.get("active", True)]:
+        mine = [s for s in shifts if s.get("user_id") == op["id"]]
+        rng = random.Random("opshift-%s" % op["username"])
+        branch = next((s.get("branch") for s in reversed(mine) if s.get("branch")), None) \
+            or op.get("branch") or branch_codes[sum(map(ord, op["username"])) % len(branch_codes)]
+        closed = [s for s in mine if s.get("status") == "Yopilgan"]
+        if len(closed) < min_closed and not any(s.get("demo_op") for s in mine):
+            for i in range(days, 0, -1):
+                day = (now - timedelta(days=i)).date()
+                if day.weekday() == 6:  # yakshanba dam olish
+                    continue
+                start = datetime.combine(day, datetime.min.time()) + timedelta(hours=9, minutes=rng.randint(0, 25))
+                end = start + timedelta(hours=rng.randint(8, 10), minutes=rng.randint(0, 40))
+                made = add_orders(op, branch, start, end, rng, rng.randint(6, 16))
+                live = [o for o in made if o["status"] != "Bekor qilindi"]
+                by = {}
+                for o in live:
+                    by[o["payment_type"]] = by.get(o["payment_type"], 0) + o["price"]
+                cash = int(by.get("Naqd", 0))
+                short = 30000 if rng.random() < 0.12 else 0
+                sid = max([s["id"] for s in shifts] or [0]) + 1
+                shifts.append({"id": sid, "code": "S-%05d" % sid, "user_id": op["id"], "user": op["name"],
+                               "branch": branch, "start": fmt(start), "end": fmt(end), "status": "Yopilgan",
+                               "orders": len(live), "sum": int(sum(o["price"] for o in live)),
+                               "by_payment": {k: int(v) for k, v in by.items()}, "cash_expected": cash, "cash": cash,
+                               "diff": 0, "note": "", "codes": [o["code"] for o in made],
+                               "handover": "accepted" if cash else "none", "received": cash - short,
+                               "received_at": fmt(end + timedelta(minutes=rng.randint(20, 60))),
+                               "received_by": cashier["name"], "received_by_id": cashier["id"], "shortage": short,
+                               "demo": True, "demo_op": True})
+                if short:
+                    debts = db.setdefault("cash_debts", [])
+                    debts.append({"id": max([d["id"] for d in debts] or [0]) + 1, "user_id": op["id"],
+                                  "user": op["name"], "branch": branch, "shift_id": sid, "shift_code": "S-%05d" % sid,
+                                  "amount": short, "paid": short, "status": "Yopilgan",
+                                  "payments": [{"amount": short, "time": fmt(end + timedelta(days=1)), "cashier": cashier["name"]}],
+                                  "created": fmt(end + timedelta(minutes=40)), "closed_at": fmt(end + timedelta(days=1)),
+                                  "cashier": cashier["name"], "demo": True})
+        cur = next((s for s in mine if s.get("status") == "Ochiq"), None)
+        if cur and cur["start"][:10] == now.strftime("%Y-%m-%d") and not cur.get("demo_filled"):
+            has = any(o.get("created_by_id") == op["id"] and o["created"] >= cur["start"] for o in db["orders"])
+            start = datetime.strptime(cur["start"], "%Y-%m-%d %H:%M")
+            if not has and now - start > timedelta(minutes=30):
+                add_orders(op, cur.get("branch") or branch, start, now - timedelta(minutes=5), rng, rng.randint(4, 8))
+                cur["demo_filled"] = True
+    return added_orders
+
+
+def main(argv):
+    days = int(argv[0]) if argv else 120
+    cfg = cloud.Config()
+    store = storage.make_store(cfg)
+    db = store.load()
+    if db is None:
+        raise SystemExit("Baza bo'sh: avval serverni bir marta ishga tushiring")
+    if "region_prices" not in db.get("settings", {}):
+        raise SystemExit("Tarif sozlamalari yo'q: avval yangi server kodini bir marta ishga tushiring")
+    now = datetime.now()
+    per_day = {}
+    for o in db["orders"]:
+        per_day[o["created"][:10]] = per_day.get(o["created"][:10], 0) + 1
+    added = 0
+    for i in range(days, -1, -1):
+        day = (now - timedelta(days=i)).date()
+        rng = random.Random("tezexpress-%s" % day.isoformat())
+        target = rng.randint(2, 6) if day.weekday() == 6 else rng.randint(5, 14)
+        if i == 0:
+            target = max(3, min(target, now.hour - 6))
+        for k in range(per_day.get(day.isoformat(), 0), target):
+            latest = now - timedelta(minutes=5) if i == 0 else datetime.combine(day, datetime.min.time()) + timedelta(hours=20)
+            start = min(datetime.combine(day, datetime.min.time()) + timedelta(hours=8), latest - timedelta(minutes=60))
+            span = max(1, int((latest - start).total_seconds() // 60))
+            created = start + timedelta(minutes=rng.randrange(span))
+            oid = db["next_order"]
+            db["next_order"] += 1
+            db["orders"].append(make_order(db, rng, oid, created, now))
+            added += 1
+    db["orders"].sort(key=lambda o: o["id"])
+    op_orders = seed_operator_shifts(db, now)
+    if op_orders:
+        print("Operator smenalariga %d ta jo'natma qo'shildi" % op_orders)
+    cods = seed_cod(db, now)
+    hand = seed_handovers(db, now)
+    store.save(db)
+    print("Qo'shildi: %d ta demo jo'natma (jami %d), %d tasiga COD%s" % (
+        added, len(db["orders"]), cods, ", smena kassalari ham" if hand else ""))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

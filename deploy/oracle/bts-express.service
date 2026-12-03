@@ -1,0 +1,23 @@
+[Unit]
+Description=TezExpress (BTS Express) web app
+After=network-online.target postgresql.service
+Wants=network-online.target
+Requires=postgresql.service
+
+[Service]
+Type=simple
+User=bts
+Group=bts
+WorkingDirectory=/opt/bts-express
+EnvironmentFile=/etc/bts-express.env
+ExecStart=/usr/bin/python3 /opt/bts-express/server.py
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/bts-express
+
+[Install]
+WantedBy=multi-user.target

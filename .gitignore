@@ -1,0 +1,15 @@
+# Ma'lumotlar bazasi va yuklangan fayllar (GitHub'ga chiqmasin)
+data/
+__pycache__/
+*.pyc
+# Maxfiy fayllar
+.env
+*.env
+*.pem
+*.key
+id_*
+*.dump
+# Tizim
+.vscode/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,1677 @@
+// ======================================
+// TezExpress - asosiy SPA
+// ======================================
+
+const state = {
+  user: null,
+  token: localStorage.getItem('bts_token') || '',
+  route: 'dashboard',
+  dict: null,
+  offices: [],
+  orders: [],
+  users: [],
+  couriers: [],
+  stats: null,
+};
+
+// ------ API ------
+async function api(path, opts = {}) {
+  const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
+  if (state.token) headers['Authorization'] = 'Bearer ' + state.token;
+  const r = await fetch('/api' + path, { ...opts, headers });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
+  return data;
+}
+
+function toast(msg, kind = '') {
+  let box = document.getElementById('toast-box');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'toast-box';
+    box.className = 'toast-box';
+    document.body.appendChild(box);
+  }
+  const el = document.createElement('div');
+  el.className = 'toast ' + kind;
+  el.textContent = msg;
+  box.appendChild(el);
+  setTimeout(() => el.remove(), 3000);
+}
+
+// Brauzerdan qat'i nazar bir xil: 1 200 000 (minglik bo'shliq, kasr bo'lsa vergul)
+function fmt(n) {
+  const v = Number(n || 0);
+  const [i, f] = Math.abs(v).toFixed(Number.isInteger(v) ? 0 : 2).split('.');
+  return (v < 0 ? '−' : '') + i.replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + (f && +f ? ',' + f.replace(/0$/, '') : '');
+}
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+// ------ Telefon maydonlari: +998 o'zi qo'yiladi, "+998 90 123 45 67" ko'rinishida ajratiladi ------
+function fmtPhone(v) {
+  let d = String(v || '').replace(/\D/g, '');
+  if (!d) return '';
+  if (!d.startsWith('998')) d = '998' + d;
+  const r = d.slice(3, 12);
+  return ['+998', r.slice(0, 2), r.slice(2, 5), r.slice(5, 7), r.slice(7, 9)].filter(Boolean).join(' ');
+}
+document.addEventListener('focusin', e => {
+  const i = e.target;
+  if (i.matches && i.matches('input[data-phone]') && !i.value) i.value = '+998 ';
+});
+document.addEventListener('input', e => {
+  const i = e.target;
+  if (!(i.matches && i.matches('input[data-phone]'))) return;
+  const v = fmtPhone(i.value);
+  i.value = v === '+998' ? '+998 ' : v;
+});
+document.addEventListener('focusout', e => {
+  const i = e.target;
+  if (i.matches && i.matches('input[data-phone]') && i.value.replace(/\D/g, '') === '998') i.value = '';
+});
+
+// ------ Yorug' / qorong'i rejim (tanlov shu brauzerda eslab qolinadi) ------
+function isDark() { return document.documentElement.dataset.theme === 'dark'; }
+function themeIcon() {
+  return isDark()
+    ? '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>'
+    : '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z"/></svg>';
+}
+function toggleTheme() {
+  const t = isDark() ? 'light' : 'dark';
+  document.documentElement.dataset.theme = t;
+  try { localStorage.setItem('bts_theme', t); } catch (e) { /* saqlab bo'lmasa ham ishlayveradi */ }
+  const b = document.getElementById('theme-btn');
+  if (b) { b.innerHTML = themeIcon(); b.title = isDark() ? "Yorug' rejim" : "Qorong'i rejim"; }
+}
+window.toggleTheme = toggleTheme;
+try { if (localStorage.getItem('bts_theme') === 'dark') document.documentElement.dataset.theme = 'dark'; } catch (e) { /* jim */ }
+
+// ------ Ro'yxatlarda qidiruv: kartadagi jadval qatorlarini (yoki .ls-row) joyida filtrlaydi ------
+const lsFold = s => String(s).toLowerCase().replace(/[‘’ʻʼ`´]/g, "'");
+
+function searchInput(placeholder) {
+  return `<input class="ls-input" type="search" placeholder="${esc(placeholder)}" oninput="lsFilter(this)">`;
+}
+
+function statusChips(statuses) {
+  return `<div class="ls-bar">${['', ...statuses].map(s =>
+    `<button type="button" class="ls-chip${s ? '' : ' on'}" data-st="${esc(s)}" onclick="lsChip(this)">${s ? esc(s) : 'Barchasi'}</button>`
+  ).join('')}</div>`;
+}
+
+function lsFilter(el) {
+  const card = el.closest('.card');
+  const inp = card.querySelector('.ls-input');
+  const q = lsFold(inp ? inp.value.trim() : '');
+  const digits = /^[\d\s+()-]+$/.test(q) ? q.replace(/\D/g, '') : '';
+  const chip = card.querySelector('.ls-chip.on');
+  const st = lsFold(chip ? chip.dataset.st : '');
+  const rows = [...card.querySelectorAll('tbody tr, .ls-row')].filter(r => !r.querySelector('.empty'));
+  let shown = 0;
+  rows.forEach(r => {
+    const cells = r.cells ? [...r.cells] : [r];
+    const okQ = !q || cells.some(c => {
+      const t = lsFold(c.textContent);
+      return t.includes(q) || (digits && t.replace(/\D/g, '').includes(digits));
+    });
+    const okS = !st || [...r.querySelectorAll('.badge')].some(b => lsFold(b.textContent.trim()) === st);
+    r.style.display = okQ && okS ? '' : 'none';
+    if (okQ && okS) shown++;
+  });
+  let none = card.querySelector('.ls-none');
+  if (!none) {
+    none = document.createElement('div');
+    none.className = 'empty ls-none';
+    none.textContent = 'Natija topilmadi';
+    card.appendChild(none);
+  }
+  none.style.display = rows.length && !shown ? '' : 'none';
+}
+
+function lsChip(btn) {
+  btn.parentNode.querySelectorAll('.ls-chip').forEach(b => b.classList.toggle('on', b === btn));
+  lsFilter(btn);
+}
+window.lsFilter = lsFilter;
+window.lsChip = lsChip;
+
+// ------ Login fon: sxema (circuit) chiziqlari + markazda posilka belgisi ------
+function circuitBg() {
+  const W = 1600, H = 900, cx = 800, cy = 450;
+  let seed = 11;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const P = (x, y) => `${x.toFixed(1)},${y.toFixed(1)}`;
+  const step = Math.PI / 4;
+  let traces = '', pads = '', pulses = '';
+  const N = 64;
+  for (let i = 0; i < N; i++) {
+    const a = (i / N) * Math.PI * 2 + (rnd() - 0.5) * 0.04;
+    const r0 = 235 + rnd() * 25;
+    let x = cx + Math.cos(a) * r0, y = cy + Math.sin(a) * r0;
+    const pts = [[x, y]];
+    const L1 = 40 + rnd() * 140;
+    x += Math.cos(a) * L1; y += Math.sin(a) * L1; pts.push([x, y]);
+    const base = Math.round(a / step) * step;
+    const bend = base + (rnd() < 0.5 ? step : -step);
+    const L2 = 20 + rnd() * 70;
+    x += Math.cos(bend) * L2; y += Math.sin(bend) * L2; pts.push([x, y]);
+    const L3 = 60 + rnd() * 420;
+    x += Math.cos(base) * L3; y += Math.sin(base) * L3; pts.push([x, y]);
+    const d = 'M' + pts.map(p => P(p[0], p[1])).join(' L');
+    traces += `<path d="${d}"/>`;
+    const big = rnd() < 0.35;
+    pads += `<circle class="pad${big ? ' hot' : ''}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${big ? 7 : 4.5}"/>`;
+    if (big) pads += `<circle class="glow" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="16"/>`;
+    // o'rtadagi nuqtalar
+    if (rnd() < 0.3) pads += `<circle class="pad" cx="${pts[2][0].toFixed(1)}" cy="${pts[2][1].toFixed(1)}" r="3.5"/>`;
+    if (i % 3 === 0) pulses += `<path class="pulse" d="${d}" style="animation-delay:${(rnd() * 6).toFixed(2)}s;animation-duration:${(4 + rnd() * 4).toFixed(2)}s"/>`;
+  }
+  // markazdagi belgi: chap yarmi po'lat, o'ng yarmi mis rang posilka (quti)
+  const box = `
+    <g class="cb-emblem" transform="translate(${cx} ${cy})">
+      <circle r="225" class="ring"/>
+      <circle r="300" class="ring dash"/>
+      <circle r="190" class="halo"/>
+      <g class="cube">
+        <path class="side-l" d="M0 -20 L-130 -85 L-130 75 L0 140 Z"/>
+        <path class="side-r" d="M0 -20 L130 -85 L130 75 L0 140 Z"/>
+        <path class="top" d="M0 -20 L-130 -85 L0 -150 L130 -85 Z"/>
+        <path class="tape" d="M-65 -117.5 L65 -52.5 L65 -10 M65 -52.5 L65 107"/>
+        <g class="chip-l">
+          <path d="M-112 -40 L-60 -14 L-60 30 L-30 45 M-112 0 L-80 16 L-80 70 M-112 40 L-95 48 L-95 85 M-40 4 L-40 60 L-20 70 L-20 110"/>
+          <circle cx="-30" cy="45" r="5"/><circle cx="-80" cy="70" r="5"/><circle cx="-20" cy="110" r="5"/><circle cx="-95" cy="85" r="5"/>
+        </g>
+        <g class="chip-r">
+          <path d="M20 0 L20 40 L50 55 L50 100 M40 -8 L90 17 L90 55 M110 -40 L110 0 L80 -15 M20 70 L35 78 L35 120 M105 30 L105 75"/>
+          <circle cx="50" cy="100" r="5"/><circle cx="90" cy="55" r="5"/><circle cx="80" cy="-15" r="5"/><circle cx="35" cy="120" r="5"/><circle cx="105" cy="75" r="5"/>
+        </g>
+      </g>
+    </g>`;
+  return `<svg class="circuit-bg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <defs><radialGradient id="cbg" cx="50%" cy="50%" r="60%"><stop offset="0" stop-color="#14306b"/><stop offset="1" stop-color="#040a18"/></radialGradient></defs>
+    <rect width="${W}" height="${H}" fill="url(#cbg)"/>
+    <g class="traces">${traces}</g>
+    <g class="pulses">${pulses}</g>
+    <g class="pads">${pads}</g>
+    ${box}
+  </svg>`;
+}
+
+// ------ Login sahifa ------
+function renderLogin(err = '') {
+  const stars = Array(18).fill(0).map(() => {
+    const x = Math.random() * 100, y = Math.random() * 100, d = Math.random() * 3;
+    return `<div class="star" style="left:${x}%;top:${y}%;animation-delay:${d}s"></div>`;
+  }).join('');
+
+  document.getElementById('app').innerHTML = `
+    <div class="login">
+      <div class="aurora">
+        <div class="blob b1"></div>
+        <div class="blob b2"></div>
+        <div class="blob b3"></div>
+      </div>
+      <div class="grid-pattern"></div>
+      ${circuitBg()}
+      <div class="stars">${stars}</div>
+
+      <div class="login-left">
+        <div class="brand-logo"><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 6l9 7 9-7"/></svg></div>
+        <h1 class="brand-title">Har bir jo'natma —<br><span>bir hikoya</span></h1>
+        <p class="brand-sub">TezExpress — O'zbekiston bo'ylab eng ishonchli pochta xizmati. 14 viloyat, 50+ filial, 24/7 kuzatuv.</p>
+        <div class="brand-stats">
+          <div class="brand-stat"><div class="v">1.2M+</div><div class="l">Jo'natmalar</div></div>
+          <div class="brand-stat"><div class="v">98.7%</div><div class="l">Yetkazish</div></div>
+          <div class="brand-stat"><div class="v">150+</div><div class="l">Kuryerlar</div></div>
+        </div>
+        <div class="ticker">TOSHKENT → QO'QON · 42KM · SAMARQAND → BUXORO · 268KM · TOSHKENT → ANDIJON · 345KM</div>
+      </div>
+
+      <div class="login-right">
+        <div class="login-card">
+          <div class="welcome-badge">WELCOME BACK</div>
+          <h2>Tizimga kirish</h2>
+          <p class="sub">Login va parolingizni kiriting</p>
+          ${err ? `<div class="err-msg">${esc(err)}</div>` : ''}
+          <form id="login-form">
+            <div class="field">
+              <label>Login</label>
+              <div class="input-wrap"><input id="login-u" placeholder="Login" autocomplete="username"></div>
+            </div>
+            <div class="field">
+              <label>Parol</label>
+              <div class="input-wrap">
+                <input id="login-p" type="password" placeholder="Parol" autocomplete="current-password">
+                <button type="button" class="eye-btn" onclick="togglePw()"><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg></button>
+              </div>
+            </div>
+            <button type="submit" class="btn-login">Kirish →</button>
+          </form>
+          <div class="demo-row" style="grid-template-columns:repeat(3,1fr)">
+            <button class="demo-btn" onclick="adminLoginFill()"><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M4 18h16l1-9-5 3-4-6-4 6-5-3 1 9z"/></svg> Admin</button>
+            <button class="demo-btn" onclick="toggleRoleList('operator', this)"><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="2.5" y="7.5" width="19" height="12" rx="2"/><path d="M8 7.5V5.5a2 2 0 012-2h4a2 2 0 012 2v2"/><path d="M2.5 12.5h19"/></svg> Operator</button>
+            <button class="demo-btn" onclick="toggleRoleList('courier', this)"><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="3" y="7" width="13" height="8" rx="1.5"/><path d="M16 9h3l2 4"/><circle cx="7.5" cy="18" r="2"/><circle cx="17.5" cy="18" r="2"/></svg> Kuryer</button>
+          </div>
+          <div class="demo-row" style="margin-top:8px;grid-template-columns:repeat(3,1fr)">
+            <button class="demo-btn" onclick="toggleRoleList('manager', this)"><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="4" y="2" width="16" height="20" rx="1"/><path d="M9 7h1M14 7h1M9 11h1M14 11h1M9 15h1M14 15h1"/><path d="M10 22v-4h4v4"/></svg> Menejer</button>
+            <button class="demo-btn" onclick="toggleRoleList('cashier', this)"><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="2" y="7" width="20" height="11" rx="2"/><circle cx="12" cy="12.5" r="3"/></svg> Kassir</button>
+            <button class="demo-btn" onclick="toggleRoleList('taminot', this)"><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg> Ta'minot</button>
+          </div>
+          <div id="role-list-panel"></div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  document.getElementById('login-form').onsubmit = async (e) => {
+    e.preventDefault();
+    const username = document.getElementById('login-u').value.trim();
+    const password = document.getElementById('login-p').value;
+    try {
+      const r = await api('/login', { method: 'POST', body: JSON.stringify({ username, password }) });
+      state.token = r.token;
+      state.user = r.user;
+      localStorage.setItem('bts_token', r.token);
+      await boot();
+    } catch (err) {
+      renderLogin(err.message);
+    }
+  };
+
+  loadDemoLogins();
+}
+
+// ------ Rol bo'yicha ro'yxatdan o'tganlar ro'yxati (login sahifasida) ------
+let _demoLogins = null;
+let _openRole = null;
+const ROLE_LIST_LABEL = {
+  operator: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="2.5" y="7.5" width="19" height="12" rx="2"/><path d="M8 7.5V5.5a2 2 0 012-2h4a2 2 0 012 2v2"/><path d="M2.5 12.5h19"/></svg> Operatorlar', courier: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="3" y="7" width="13" height="8" rx="1.5"/><path d="M16 9h3l2 4"/><circle cx="7.5" cy="18" r="2"/><circle cx="17.5" cy="18" r="2"/></svg> Kuryerlar', manager: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="4" y="2" width="16" height="20" rx="1"/><path d="M9 7h1M14 7h1M9 11h1M14 11h1M9 15h1M14 15h1"/><path d="M10 22v-4h4v4"/></svg> Menejerlar',
+  cashier: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="2" y="7" width="20" height="11" rx="2"/><circle cx="12" cy="12.5" r="3"/></svg> Kassirlar', taminot: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg> Ta\'minotchilar',
+};
+
+async function loadDemoLogins() {
+  try {
+    _demoLogins = await fetch('/api/demo-logins').then(r => r.ok ? r.json() : {});
+  } catch (e) {
+    _demoLogins = {};
+  }
+}
+
+function toggleRoleList(role, btnEl) {
+  document.querySelectorAll('.demo-btn').forEach(b => b.classList.remove('active'));
+  const panel = document.getElementById('role-list-panel');
+  if (_openRole === role) {
+    // Qayta bosilsa — yopiladi
+    _openRole = null;
+    panel.innerHTML = '';
+    return;
+  }
+  _openRole = role;
+  if (btnEl) btnEl.classList.add('active');
+
+  const list = (_demoLogins && _demoLogins[role]) || [];
+  if (_demoLogins && _demoLogins.disabled) {
+    panel.innerHTML = `<div class="role-list"><div class="role-list-empty">Tezkor kirish o'chirilgan. Login va parol bilan kiring</div></div>`;
+    return;
+  }
+  if (!list.length) {
+    panel.innerHTML = `<div class="role-list"><div class="role-list-empty">${ROLE_LIST_LABEL[role] || esc(role)} hali ro'yxatdan o'tmagan</div></div>`;
+    return;
+  }
+  const rows = list.map(u => {
+    let meta = '';
+    if (u.branches && u.branches.length) meta = `${u.branches.length} ta filial`;
+    else if (u.branch) meta = `Filial ${esc(u.branch)}`;
+    const initials = String(u.name || u.username).trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+    return `
+      <div class="role-list-item" data-u="${esc(u.username)}" onclick="quickLogin(this.dataset.u)">
+        <div class="rli-av">${esc(initials)}</div>
+        <div class="rli-body">
+          <div class="rli-name">${esc(u.name)}</div>
+          <div class="rli-sub"><span class="mono">@${esc(u.username)}</span>${meta ? `<span class="rli-chip">${meta}</span>` : ''}</div>
+        </div>
+        <div class="rli-go">Kirish <span>→</span></div>
+      </div>
+    `;
+  }).join('');
+  panel.innerHTML = `
+    <div class="role-list">
+      <div class="role-list-head">${ROLE_LIST_LABEL[role] || esc(role)} (${list.length})</div>
+      ${rows}
+    </div>
+  `;
+}
+window.toggleRoleList = toggleRoleList;
+
+function togglePw() {
+  const i = document.getElementById('login-p');
+  i.type = i.type === 'password' ? 'text' : 'password';
+}
+
+async function quickLogin(username) {
+  try {
+    const r = await api('/quick-login', { method: 'POST', body: JSON.stringify({ username }) });
+    state.token = r.token;
+    state.user = r.user;
+    localStorage.setItem('bts_token', r.token);
+    await boot();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+window.quickLogin = quickLogin;
+function adminLoginFill() {
+  document.getElementById('login-u').value = 'admin';
+  const p = document.getElementById('login-p');
+  p.value = '';
+  p.focus();
+  toast('Admin faqat parol bilan kiradi', 'success');
+}
+window.adminLoginFill = adminLoginFill;
+
+// ------ Logout ------
+// ------ Bildirishnomalar: har 30 soniyada rolga tegishli yangi voqealar (/api/feed) ------
+const NOTIF_EVERY = 30000;
+function hasNotif(u) { return !!(u && MENUS[u.role] && MENUS[u.role].some(m => m.k === 'feed')); }
+function notifSeenKey() { return 'bts_notif_seen_' + (state.user ? state.user.id : ''); }
+function notifSeen() { try { return localStorage.getItem(notifSeenKey()) || ''; } catch (e) { return ''; } }
+
+function startNotifications() {
+  clearInterval(state.notifTimer);
+  state.notif = { items: [], top: null };
+  if (!hasNotif(state.user)) return;
+  pollNotifications();
+  state.notifTimer = setInterval(pollNotifications, NOTIF_EVERY);
+}
+
+async function pollNotifications() {
+  if (!state.user || !document.getElementById('notif-badge')) return;
+  let items;
+  try { items = await api('/feed'); } catch (e) { return; }
+  const n = state.notif;
+  const fresh = n.top === null ? [] : items.filter(e => e.time > n.top);
+  n.items = items.slice(0, 30);
+  n.top = items.length ? items[0].time : (n.top || '');
+  if (!notifSeen() && n.top) {
+    try { localStorage.setItem(notifSeenKey(), n.top); } catch (e) { /* jim */ }
+  }
+  renderNotifBadge();
+  if (!document.getElementById('notif-panel').hidden) renderNotifPanel();
+  fresh.slice(0, 3).forEach(e => {
+    toast(e.text, 'success');
+    if ('Notification' in window && Notification.permission === 'granted' && document.hidden) {
+      try { new Notification('TezExpress', { body: e.text, tag: e.code + e.time }); } catch (err) { /* jim */ }
+    }
+  });
+}
+
+function renderNotifBadge() {
+  const b = document.getElementById('notif-badge');
+  if (!b) return;
+  const seen = notifSeen();
+  const k = state.notif.items.filter(e => e.time > seen).length;
+  b.hidden = !k;
+  b.textContent = k > 9 ? '9+' : k;
+}
+
+function renderNotifPanel() {
+  const p = document.getElementById('notif-panel');
+  const seen = p.dataset.seen || '';
+  const perm = 'Notification' in window ? Notification.permission : 'unsupported';
+  p.innerHTML = `
+    <div class="notif-head"><b>Bildirishnomalar</b><a onclick="state.route='feed'; renderShell()">Hammasi (Lenta)</a></div>
+    ${perm === 'default' ? `<div class="notif-perm" onclick="askNotifPermission()">Kompyuter/telefon bildirishnomasini yoqish</div>` : ''}
+    <div class="notif-list">${state.notif.items.length ? state.notif.items.map(e => {
+      const [c, icon] = (typeof FEED_KIND !== 'undefined' && FEED_KIND[e.kind]) || ['gray', '<circle cx="12" cy="12" r="9"/>'];
+      return `<div class="notif-item${e.time > seen ? ' new' : ''}" data-code="${esc(e.code)}" onclick="openFeedItem(this.dataset.code)">
+        <div class="au-ic au-${c}">${SVG(icon)}</div>
+        <div><div>${esc(e.text)}</div><div class="pc-sub">${uzDate(e.time, true)}${e.code ? ' · ' + esc(e.code) : ''}</div></div>
+      </div>`;
+    }).join('') : '<div class="empty" style="padding:24px">Bildirishnoma yo\'q</div>'}</div>`;
+}
+
+function toggleNotif(ev) {
+  ev.stopPropagation();
+  const p = document.getElementById('notif-panel');
+  p.hidden = !p.hidden;
+  if (p.hidden) return;
+  p.dataset.seen = notifSeen();
+  renderNotifPanel();
+  if (state.notif.top) {
+    try { localStorage.setItem(notifSeenKey(), state.notif.top); } catch (e) { /* jim */ }
+  }
+  renderNotifBadge();
+}
+
+// Bildirishnoma yoki Lenta yozuvi bosilganda — o'sha jo'natma / so'rov / smena ochiladi
+async function openFeedItem(code) {
+  const p = document.getElementById('notif-panel');
+  if (p) p.hidden = true;
+  code = String(code || '');
+  try {
+    if (/^TEZ-\d+$/.test(code)) {
+      const d = await api('/orders?per=5&q=' + encodeURIComponent(code));
+      const o = d.items.find(x => x.code === code);
+      if (!o) return toast("Bu jo'natma topilmadi yoki uni ko'rish huquqingiz yo'q", 'error');
+      state.orders = [o, ...(state.orders || []).filter(x => x.id !== o.id)];
+      return viewOrder(o.id);
+    }
+    if (/^Q-\d+$/.test(code)) return viewSupply(parseInt(code.slice(2), 10));
+    if (/^S-\d+$/.test(code)) {
+      const r = state.user.role;
+      state.route = r === 'operator' ? 'shift' : ['cashier', 'admin'].includes(r) ? 'handover' : 'feed';
+      return renderShell();
+    }
+  } catch (e) { toast(e.message, 'error'); }
+}
+window.openFeedItem = openFeedItem;
+
+async function askNotifPermission() {
+  const r = await Notification.requestPermission();
+  toast(r === 'granted' ? 'Bildirishnomalar yoqildi' : 'Ruxsat berilmadi', r === 'granted' ? 'success' : 'error');
+  renderNotifPanel();
+}
+
+document.addEventListener('click', e => {
+  const p = document.getElementById('notif-panel');
+  if (p && !p.hidden && !e.target.closest('.notif-wrap')) p.hidden = true;
+});
+window.toggleNotif = toggleNotif;
+window.askNotifPermission = askNotifPermission;
+
+async function logout() {
+  clearInterval(state.notifTimer);
+  state.notifUser = null;
+  try { await api('/logout', { method: 'POST' }); } catch {}
+  state.token = '';
+  state.user = null;
+  localStorage.removeItem('bts_token');
+  renderLogin();
+}
+
+// ------ Menyular (rollar bo'yicha) ------
+const MENUS = {
+  admin: [
+    { k: 'dashboard', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M4 20V10"/><path d="M12 20V4"/><path d="M20 20v-6"/></svg>', l: 'Dashboard' },
+    { k: 'parcels', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M20 20l-4.5-4.5"/></svg>', l: 'Mijoz pochtasi' },
+    { k: 'orders', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg>', l: "Jo'natmalar" },
+    { k: 'customers', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6"/></svg>', l: 'Mijozlar' },
+    { k: 'couriers', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="3" y="7" width="13" height="8" rx="1.5"/><path d="M16 9h3l2 4"/><circle cx="7.5" cy="18" r="2"/><circle cx="17.5" cy="18" r="2"/></svg>', l: 'Kuryerlar' },
+    { k: 'users', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><circle cx="9" cy="8" r="3.2"/><path d="M2.5 20c0-3.3 3-5.5 6.5-5.5s6.5 2.2 6.5 5.5"/><circle cx="17" cy="9" r="2.6"/><path d="M15.5 14.3c2.6.4 4.5 2.3 4.5 5.2"/></svg>', l: 'Xodimlar' },
+    { k: 'branches', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="4" y="2" width="16" height="20" rx="1"/><path d="M9 7h1M14 7h1M9 11h1M14 11h1M9 15h1M14 15h1"/><path d="M10 22v-4h4v4"/></svg>', l: 'Filiallar' },
+    { k: 'vehicles', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="3" y="7" width="13" height="8" rx="1.5"/><path d="M16 9h3l2 4"/><circle cx="7.5" cy="18" r="2"/><circle cx="17.5" cy="18" r="2"/></svg>', l: 'Mashinalar' },
+    { k: 'handover', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>', l: 'Smena kassasi' },
+    { k: 'tariff', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="2" y="7" width="20" height="11" rx="2"/><circle cx="12" cy="12.5" r="3"/></svg>', l: 'Tariflar' },
+    { k: 'reports', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>', l: 'Hisobotlar' },
+    { k: 'feed', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M12 3a4 4 0 00-4 4v3.5c0 1-.4 2-1.1 2.7L5 15.5h14l-1.9-2.3A4 4 0 0116 10.5V7a4 4 0 00-4-4z"/><path d="M9.5 18.5a2.5 2.5 0 005 0"/></svg>', l: 'Lenta' },
+    { k: 'audit', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 3h6v3H9z"/><path d="M8.5 11h7M8.5 15h7"/></svg>', l: 'Audit' },
+    { k: 'settings', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 00-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 00-2-1.2L14 2h-4l-.5 2.6a7 7 0 00-2 1.2l-2.4-1-2 3.4 2 1.6A7 7 0 005 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.4-1c.6.5 1.3.9 2 1.2L10 22h4l.5-2.6c.7-.3 1.4-.7 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z"/></svg>', l: 'Sozlamalar' },
+  ],
+  operator: [
+    { k: 'dashboard', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M4 20V10"/><path d="M12 20V4"/><path d="M20 20v-6"/></svg>', l: 'Dashboard' },
+    { k: 'parcels', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M20 20l-4.5-4.5"/></svg>', l: 'Mijoz pochtasi' },
+    { k: 'new-order', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M12 5v14M5 12h14"/></svg>', l: 'Yangi qabul' },
+    { k: 'orders', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg>', l: "Jo'natmalar" },
+    { k: 'customers', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6"/></svg>', l: 'Mijozlar' },
+    { k: 'couriers', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="3" y="7" width="13" height="8" rx="1.5"/><path d="M16 9h3l2 4"/><circle cx="7.5" cy="18" r="2"/><circle cx="17.5" cy="18" r="2"/></svg>', l: 'Kuryerlar' },
+    { k: 'supply', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg>', l: 'Qadoqlash (TMS)' },
+    { k: 'shift', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>', l: 'Smena' },
+    { k: 'feed', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M12 3a4 4 0 00-4 4v3.5c0 1-.4 2-1.1 2.7L5 15.5h14l-1.9-2.3A4 4 0 0116 10.5V7a4 4 0 00-4-4z"/><path d="M9.5 18.5a2.5 2.5 0 005 0"/></svg>', l: 'Lenta' },
+  ],
+  courier: [
+    { k: 'dashboard', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M4 20V10"/><path d="M12 20V4"/><path d="M20 20v-6"/></svg>', l: 'Dashboard' },
+    { k: 'orders', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg>', l: "Mening jo'natmalarim" },
+    { k: 'parcels', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M20 20l-4.5-4.5"/></svg>', l: 'Mijoz pochtasi' },
+    { k: 'map', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2V6z"/><path d="M9 4v14M15 6v14"/></svg>', l: 'Xarita' },
+    { k: 'feed', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M12 3a4 4 0 00-4 4v3.5c0 1-.4 2-1.1 2.7L5 15.5h14l-1.9-2.3A4 4 0 0116 10.5V7a4 4 0 00-4-4z"/><path d="M9.5 18.5a2.5 2.5 0 005 0"/></svg>', l: 'Lenta' },
+  ],
+  manager: [
+    { k: 'dashboard', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M4 20V10"/><path d="M12 20V4"/><path d="M20 20v-6"/></svg>', l: 'Dashboard' },
+    { k: 'parcels', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M20 20l-4.5-4.5"/></svg>', l: 'Mijoz pochtasi' },
+    { k: 'orders', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg>', l: "Jo'natmalar" },
+    { k: 'customers', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6"/></svg>', l: 'Mijozlar' },
+    { k: 'supply-view', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg>', l: "Qadoqlash (faqat ko'rish)" },
+    { k: 'reports', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>', l: 'Hisobotlar' },
+    { k: 'feed', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M12 3a4 4 0 00-4 4v3.5c0 1-.4 2-1.1 2.7L5 15.5h14l-1.9-2.3A4 4 0 0116 10.5V7a4 4 0 00-4-4z"/><path d="M9.5 18.5a2.5 2.5 0 005 0"/></svg>', l: 'Lenta' },
+  ],
+
+  taminot: [
+    { k: 'supply-inbox', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>', l: "Kelgan so'rovlar" },
+    { k: 'supply-catalog', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 3h6v3H9z"/><path d="M8.5 11h7M8.5 15h7"/></svg>', l: 'Katalog' },
+    { k: 'supply-history', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 3h6v3H9z"/><path d="M8.5 11h7M8.5 15h7"/></svg>', l: 'Tarix' },
+    { k: 'feed', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M12 3a4 4 0 00-4 4v3.5c0 1-.4 2-1.1 2.7L5 15.5h14l-1.9-2.3A4 4 0 0116 10.5V7a4 4 0 00-4-4z"/><path d="M9.5 18.5a2.5 2.5 0 005 0"/></svg>', l: 'Lenta' },
+    { k: 'settings', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 00-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 00-2-1.2L14 2h-4l-.5 2.6a7 7 0 00-2 1.2l-2.4-1-2 3.4 2 1.6A7 7 0 005 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.4-1c.6.5 1.3.9 2 1.2L10 22h4l.5-2.6c.7-.3 1.4-.7 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z"/></svg>', l: 'Sozlamalar' },
+  ],
+  cashier: [
+    { k: 'dashboard', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M4 20V10"/><path d="M12 20V4"/><path d="M20 20v-6"/></svg>', l: 'Dashboard' },
+    { k: 'cod', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="2" y="7" width="20" height="11" rx="2"/><circle cx="12" cy="12.5" r="3"/></svg>', l: 'Kassa / COD' },
+    { k: 'handover', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>', l: 'Smena kassasi' },
+    { k: 'orders', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg>', l: "Jo'natmalar" },
+    { k: 'reports', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>', l: 'Hisobotlar' },
+    { k: 'feed', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M12 3a4 4 0 00-4 4v3.5c0 1-.4 2-1.1 2.7L5 15.5h14l-1.9-2.3A4 4 0 0116 10.5V7a4 4 0 00-4-4z"/><path d="M9.5 18.5a2.5 2.5 0 005 0"/></svg>', l: 'Lenta' },
+  ],
+  customer: [
+    { k: 'dashboard', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg>', l: 'Bosh sahifa' },
+    { k: 'track', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M20 20l-4.5-4.5"/></svg>', l: 'Kuzatuv' },
+    { k: 'my-orders', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg>', l: "Mening jo'natmalarim" },
+    { k: 'send', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M12 5v14M5 12h14"/></svg>', l: "Jo'natish" },
+  ],
+};
+
+// ------ Asosiy shell ------
+function renderShell() {
+  const u = state.user;
+  const menu = MENUS[u.role] || MENUS.admin;
+  const activeKey = menu.find(m => m.k === state.route) ? state.route : menu[0].k;
+  state.route = activeKey;
+
+  document.getElementById('app').innerHTML = `
+    <div class="app role-${u.role}">
+      <aside class="sidebar">
+        <div class="sb-head">
+          <div class="sb-logo"><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 6l9 7 9-7"/></svg></div>
+          <div><h3>TezExpress</h3><span>${esc(u.role_label)}</span></div>
+        </div>
+        <nav class="sb-nav">
+          <div class="sb-section">Menyu</div>
+          ${menu.map(m => `
+            <div class="sb-item ${m.k === activeKey ? 'active' : ''}" data-route="${m.k}">
+              <span class="ic">${m.i}</span>${m.l}
+            </div>
+          `).join('')}
+        </nav>
+        <div class="sb-foot">
+          <div class="sb-user">
+            <div class="sb-ava">${esc((u.name || 'U')[0].toUpperCase())}</div>
+            <div class="info">
+              <div class="n">${esc(u.name)}</div>
+              <div class="r">${esc(u.role_label)}</div>
+            </div>
+            <button onclick="logout()" title="Chiqish"><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h3a2 2 0 012 2v14a2 2 0 01-2 2h-3"/><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/></svg></button>
+          </div>
+        </div>
+      </aside>
+      <div class="sidebar-backdrop" onclick="toggleSidebar(false)"></div>
+      <div class="main">
+        <header class="topbar">
+          <div class="burger" onclick="toggleSidebar()">☰</div>
+          <h2 id="page-title">${menu.find(m => m.k === activeKey).i} ${menu.find(m => m.k === activeKey).l}</h2>
+          ${hasNotif(u) ? `<div class="notif-wrap">
+            <div class="theme-btn" id="notif-btn" onclick="toggleNotif(event)" title="Bildirishnomalar">${SVG('<path d="M12 3a4 4 0 00-4 4v3.5c0 1-.4 2-1.1 2.7L5 15.5h14l-1.9-2.3A4 4 0 0116 10.5V7a4 4 0 00-4-4z"/><path d="M9.5 18.5a2.5 2.5 0 005 0"/>')}<span class="notif-badge" id="notif-badge" hidden></span></div>
+            <div class="notif-panel" id="notif-panel" hidden></div>
+          </div>` : ''}
+          <div class="theme-btn" id="theme-btn" onclick="toggleTheme()" title="${isDark() ? 'Yorug\' rejim' : 'Qorong\'i rejim'}">${themeIcon()}</div>
+        </header>
+        <main class="content" id="page-content">
+          <div class="loading">Yuklanmoqda...</div>
+        </main>
+      </div>
+      ${u.role === 'courier' ? `
+        <nav class="bottom-nav">
+          ${menu.map(m => `
+            <div class="bn-item ${m.k === activeKey ? 'active' : ''}" data-route="${m.k}">
+              <span class="ic">${m.i}</span>${m.l}
+            </div>
+          `).join('')}
+        </nav>
+      ` : ''}
+    </div>
+  `;
+
+  document.querySelectorAll('.sb-item, .bn-item').forEach(el => {
+    el.onclick = () => {
+      state.route = el.dataset.route;
+      renderShell();
+      renderPage();
+    };
+  });
+
+  if (state.notifUser !== u.id) {
+    state.notifUser = u.id;
+    startNotifications();
+  } else renderNotifBadge();
+
+  renderPage();
+}
+
+function toggleSidebar(force) {
+  const sb = document.querySelector('.sidebar');
+  const bg = document.querySelector('.sidebar-backdrop');
+  if (!sb || !bg) return;
+  const open = force !== undefined ? force : !sb.classList.contains('open');
+  sb.classList.toggle('open', open);
+  bg.classList.toggle('show', open);
+}
+window.toggleSidebar = toggleSidebar;
+
+// ------ Sahifalar ------
+async function renderPage() {
+  const el = document.getElementById('page-content');
+  if (!el) return;
+  try {
+    const fn = PAGES[state.route] || PAGES.dashboard;
+    const html = await fn(state.user);
+    el.innerHTML = html;
+    if (PAGE_HOOKS[state.route]) PAGE_HOOKS[state.route]();
+    labelTables(el);
+  } catch (e) {
+    el.innerHTML = `<div class="card"><div class="card-body empty">Xato: ${esc(e.message)}</div></div>`;
+  }
+}
+
+const PAGES = {};
+const PAGE_HOOKS = {};
+
+// Telefonda jadval qatori kartochka bo'lib ko'rinishi uchun har bir katakka ustun nomini yozadi
+function labelTables(root) {
+  root.querySelectorAll('table').forEach(t => {
+    const heads = [...t.querySelectorAll('thead th')].map(th => th.textContent.trim());
+    if (!heads.length) return;
+    t.classList.add('rtable');
+    t.querySelectorAll('tbody tr').forEach(tr => {
+      [...tr.cells].forEach((td, i) => { if (!td.hasAttribute('data-label')) td.setAttribute('data-label', heads[i] || ''); });
+    });
+  });
+}
+
+// --- Dashboard ---
+const UZ_MONTHS = ['Yanvar', 'Fevral', 'Mart', 'Aprel', 'May', 'Iyun', 'Iyul', 'Avgust', 'Sentabr', 'Oktabr', 'Noyabr', 'Dekabr'];
+const UZ_MON_SHORT = ['yan', 'fev', 'mar', 'apr', 'may', 'iyn', 'iyl', 'avg', 'sen', 'okt', 'noy', 'dek'];
+const UZ_DAYS = ['Yakshanba', 'Dushanba', 'Seshanba', 'Chorshanba', 'Payshanba', 'Juma', 'Shanba'];
+const UZ_DAYS_SHORT = ['Ya', 'Du', 'Se', 'Ch', 'Pa', 'Ju', 'Sh'];
+const SVG = p => `<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px">${p}</svg>`;
+const DI = {
+  box: SVG('<path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/>'),
+  inbox: SVG('<path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/>'),
+  truck: SVG('<rect x="3" y="7" width="13" height="8" rx="1.5"/><path d="M16 9h3l2 4"/><circle cx="7.5" cy="18" r="2"/><circle cx="17.5" cy="18" r="2"/>'),
+  ok: SVG('<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.5 2.5L16 9"/>'),
+  x: SVG('<path d="M6 6l12 12M18 6L6 18"/>'),
+  money: SVG('<rect x="2" y="7" width="20" height="11" rx="2"/><circle cx="12" cy="12.5" r="3"/>'),
+  cal: SVG('<rect x="3.5" y="5" width="17" height="16" rx="2"/><path d="M3.5 10h17"/><path d="M8 3v4M16 3v4"/>'),
+  chart: SVG('<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>'),
+  pie: SVG('<path d="M4 20V10"/><path d="M12 20V4"/><path d="M20 20v-6"/>'),
+  map: SVG('<path d="M12 21s7-6.5 7-11.5a7 7 0 10-14 0C5 14.5 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.3"/>'),
+  list: SVG('<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 3h6v3H9z"/><path d="M8.5 11h7M8.5 15h7"/>'),
+  clock: SVG('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>'),
+  plus: SVG('<path d="M12 5v14M5 12h14"/>'),
+  phone: SVG('<path d="M4 5c0-.6.4-1 1-1h3l2 5-2 1.5a11 11 0 005 5L14.5 14l5 2v3c0 .6-.4 1-1 1C9.8 20 4 14.2 4 6V5z"/>'),
+};
+
+function uzDate(s, withTime) {
+  const [d, tm] = String(s || '').split(' ');
+  const [y, m, dd] = d.split('-').map(Number);
+  if (!y || !m) return esc(s || '');
+  return (dd ? `${dd}-${UZ_MONTHS[m - 1].toLowerCase()} ` : `${UZ_MONTHS[m - 1]} `) + y + (withTime && tm ? `, ${tm}` : '');
+}
+function todayLabel() {
+  const n = new Date();
+  return `${UZ_DAYS[n.getDay()]}, ${n.getDate()}-${UZ_MONTHS[n.getMonth()].toLowerCase()} ${n.getFullYear()}`;
+}
+function deltaBadge(cur, prev, inverse) {
+  if (!prev) return cur ? '<span class="dl up">yangi</span>' : '<span class="dl">—</span>';
+  const p = Math.round((cur - prev) / prev * 100);
+  if (!p) return '<span class="dl">0%</span>';
+  const good = inverse ? p < 0 : p > 0;
+  return `<span class="dl ${good ? 'up' : 'down'}">${p > 0 ? '↑' : '↓'} ${Math.abs(p)}%</span>`;
+}
+function dashQuery() {
+  const d = state.dash || { period: '7' };
+  return d.period === 'custom' ? `from=${d.from}&to=${d.to}` : `period=${d.period}`;
+}
+function debtBanner(debt) {
+  if (!(debt > 0)) return '';
+  return `<div class="debt-banner">${DI.x}<div><b>Sizda kassaga ${fmt(debt)} so'm qarz bor.</b><br>
+    Pulni kassirga topshirmaguningizcha yangi jo'natma qabul qila olmaysiz. Kassir qabul qilgach, blok avtomatik ochiladi.</div></div>`;
+}
+function setDashPeriod(p) { state.dash = { period: p }; renderPage(); }
+function applyDashRange() {
+  const f = document.getElementById('dash-from').value, t = document.getElementById('dash-to').value;
+  if (!f || !t) return toast('Ikkala sanani tanlang', 'error');
+  state.dash = { period: 'custom', from: f, to: t };
+  renderPage();
+}
+function downloadCSV(path) {
+  fetch('/api' + path, { headers: { 'Authorization': 'Bearer ' + state.token } })
+    .then(r => {
+      if (!r.ok) throw new Error('Yuklab bo\'lmadi (HTTP ' + r.status + ')');
+      const m = /filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') || '');
+      return r.blob().then(b => [b, m ? m[1] : 'hisobot.csv']);
+    })
+    .then(([blob, name]) => {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast('Yuklab olindi: ' + name, 'success');
+    })
+    .catch(e => toast(e.message, 'error'));
+}
+function dashDownload(kind) {
+  const r = state.dashRange;
+  const qs = `from=${r.from}&to=${r.to}`;
+  downloadCSV(kind === 'orders' ? '/orders/export?' + qs : `/report?group=${kind}&${qs}`);
+}
+window.setDashPeriod = setDashPeriod;
+window.applyDashRange = applyDashRange;
+window.dashDownload = dashDownload;
+
+PAGES.dashboard = async (u) => {
+  const isAdmin = u.role === 'admin' || u.role === 'manager';
+  const [d, extra] = await Promise.all([
+    api('/dashboard?' + dashQuery()),
+    api(isAdmin ? '/stats' : '/mystats').catch(() => ({})),
+  ]);
+  state.stats = extra;
+  state.dashRange = { from: d.from, to: d.to };
+  const c = d.current, p = d.previous, st = c.status, pst = p.status;
+  const canExport = ['admin', 'manager', 'operator', 'cashier'].includes(u.role);
+
+  const periods = [['today', 'Bugun'], ['7', '7 kun'], ['30', '30 kun'], ['month', 'Bu oy'], ['year', 'Bu yil']];
+  const head = `
+    <div class="dash-head">
+      <div>
+        <div class="dash-today">${DI.cal} ${todayLabel()}</div>
+        <div class="dash-range">Ko'rsatilmoqda: <b>${uzDate(d.from)}</b> — <b>${uzDate(d.to)}</b> (${d.days} kun) · oldingi ${d.days} kun bilan solishtirilgan</div>
+      </div>
+      <div class="dash-periods">
+        ${periods.map(([k, l]) => `<button type="button" class="ls-chip${d.period === k ? ' on' : ''}" onclick="setDashPeriod('${k}')">${l}</button>`).join('')}
+        <span class="dash-custom">
+          <input type="date" id="dash-from" value="${d.period === 'custom' ? d.from : ''}">
+          <span>—</span>
+          <input type="date" id="dash-to" value="${d.period === 'custom' ? d.to : ''}">
+          <button class="btn btn-sm btn-primary" onclick="applyDashRange()">Ko'rsatish</button>
+        </span>
+      </div>
+      ${canExport ? `
+      <div class="dash-dl">
+        <span>${DI.inbox} Yuklab olish (Excel, shu davr):</span>
+        <button class="btn btn-sm btn-outline" onclick="dashDownload('day')">Kunlik hisobot</button>
+        <button class="btn btn-sm btn-outline" onclick="dashDownload('week')">Haftalik hisobot</button>
+        <button class="btn btn-sm btn-outline" onclick="dashDownload('month')">Oylik hisobot</button>
+        <button class="btn btn-sm btn-outline" onclick="dashDownload('orders')">Jo'natmalar ro'yxati</button>
+      </div>` : ''}
+    </div>`;
+
+  const cards = [
+    { l: "Jami jo'natmalar", v: c.total, pv: p.total, cls: '', i: DI.box },
+    { l: 'Qabul qilindi', v: st['Qabul qilindi'] || 0, pv: pst['Qabul qilindi'] || 0, cls: '', i: DI.inbox },
+    { l: "Yo'lda", v: st["Yo'lda"] || 0, pv: pst["Yo'lda"] || 0, cls: 'y', i: DI.truck },
+    { l: 'Yetkazildi', v: st['Yetkazildi'] || 0, pv: pst['Yetkazildi'] || 0, cls: 'g', i: DI.ok },
+    { l: 'Bekor qilindi', v: st['Bekor qilindi'] || 0, pv: pst['Bekor qilindi'] || 0, cls: 'r', i: DI.x, inv: true },
+    { l: "Tushum (so'm)", v: c.revenue, pv: p.revenue, cls: 'p', i: DI.money, money: true },
+  ];
+  const cardsHtml = `<div class="stats-row dash-stats">${cards.map(k => `
+    <div class="stat ${k.cls}">
+      <div class="stat-top"><div class="stat-ic">${k.i}</div>${deltaBadge(k.v, k.pv, k.inv)}</div>
+      <div class="val">${k.money ? fmt(k.v) : k.v}</div>
+      <div class="lbl">${k.l}</div>
+    </div>`).join('')}</div>`;
+
+  const mx = Math.max(1, ...d.series.map(x => x.count));
+  const bars = d.series.map(x => {
+    let lbl, sub, title;
+    if (d.series_unit === 'day') {
+      const dt = new Date(x.key + 'T00:00');
+      lbl = `${dt.getDate()}-${UZ_MON_SHORT[dt.getMonth()]}`; sub = UZ_DAYS_SHORT[dt.getDay()];
+      title = `${UZ_DAYS[dt.getDay()]}, ${uzDate(x.key)}`;
+    } else {
+      const [y, m] = x.key.split('-').map(Number);
+      lbl = UZ_MON_SHORT[m - 1]; sub = y; title = `${UZ_MONTHS[m - 1]} ${y}`;
+    }
+    return `<div class="bar-col" title="${title}: ${x.count} ta jo'natma, tushum ${fmt(x.revenue)} so'm">
+      <div class="bar-val">${x.count || ''}</div>
+      <div class="bar-fill" style="height:${Math.max(4, x.count / mx * 150)}px"></div>
+      <div class="bar-lbl">${lbl}<br><span>${sub}</span></div>
+    </div>`;
+  }).join('');
+  const chartTitle = d.series_unit === 'day' ? "Kunlar bo'yicha jo'natmalar" : "Oylar bo'yicha jo'natmalar";
+
+  const distCls = { 'Qabul qilindi': 'b', "Yo'lda": 'y', 'Yetkazildi': 'g', 'Bekor qilindi': 'r' };
+  const dist = ORDER_STATUSES.map(s => {
+    const n = st[s] || 0, pc = c.total ? Math.round(n / c.total * 100) : 0;
+    return `<div class="dist-row">
+      <div class="dist-top">${badgeFor(s)}<b>${n} ta · ${pc}%</b></div>
+      <div class="dist-bar"><div class="dist-fill ${distCls[s]}" style="width:${pc}%"></div></div>
+    </div>`;
+  }).join('');
+  const rmx = Math.max(1, ...d.regions.map(r => r.count));
+  const regions = d.regions.map(r => `
+    <div class="dist-row">
+      <div class="dist-top"><span>${esc(r.region)}</span><b>${r.count} ta</b></div>
+      <div class="dist-bar"><div class="dist-fill b" style="width:${Math.round(r.count / rmx * 100)}%"></div></div>
+    </div>`).join('');
+
+  const monthRows = d.months.map(m => `
+    <tr>
+      <td><b>${esc(m.label)}</b></td>
+      <td>${m.total}</td>
+      <td><span class="badge green">${m.status['Yetkazildi'] || 0}</span></td>
+      <td><span class="badge yellow">${m.status["Yo'lda"] || 0}</span></td>
+      <td><span class="badge red">${m.status['Bekor qilindi'] || 0}</span></td>
+      <td>${fmt(m.revenue)} so'm</td>
+    </tr>`).join('');
+
+  const recentRows = d.recent.map(o => `
+    <tr>
+      <td class="mono">${esc(o.code)}</td>
+      <td>${esc(o.receiver_name)}</td>
+      <td style="font-size:12px;color:var(--ink3)">${esc(o.receiver_region || o.address)}</td>
+      <td style="font-size:12px;white-space:nowrap">${uzDate(o.created, true)}</td>
+      <td style="font-size:12px;color:var(--ink3)">${esc(o.created_by || '—')}</td>
+      <td>${fmt(o.price)} so'm</td>
+      <td>${badgeFor(o.status)}</td>
+    </tr>`).join('');
+
+  let roleBlock = '';
+  if (u.role === 'operator') {
+    const me = await api('/me').catch(() => u);
+    Object.assign(state.user, { debt: me.debt, shift: me.shift });
+    const sh = me.shift || {};
+    roleBlock = debtBanner(me.debt) + `
+      <div class="card">
+        <div class="card-head"><h3>${DI.clock} Smena holati</h3></div>
+        <div class="card-body" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px">
+          <div>${sh.open
+            ? `<span class="badge green">Ochiq</span> &nbsp; Smena: <b>${esc(sh.code)}</b> · Boshlangan: <b>${uzDate(sh.start, true)}</b>${sh.stale ? ' <span class="badge red">kechagi smena yopilmagan</span>' : ''}`
+            : `<span class="badge gray">Yopiq</span> &nbsp; Smena ochilmagan`}</div>
+          <div style="display:flex;gap:8px">
+            ${!sh.open ? `<button class="btn btn-primary btn-sm" onclick="state.route='shift'; renderShell()">${DI.clock} Smena ochish</button>` : ''}
+            <button class="btn btn-outline btn-sm" onclick="state.route='new-order'; renderShell()">${DI.plus} Yangi qabul</button>
+          </div>
+        </div>
+      </div>`;
+  } else if (u.role === 'courier') {
+    const list = extra.today_list || [];
+    roleBlock = `
+      <div class="card">
+        <div class="card-head"><h3>${DI.truck} Yetkazilishi kerak bo'lgan jo'natmalar (${list.length})</h3></div>
+        <div class="card-body p0"><table>
+          <thead><tr><th>Kod</th><th>Qabul qiluvchi</th><th>Manzil</th><th>Holat</th><th></th></tr></thead>
+          <tbody>${list.length ? list.map(o => `
+            <tr>
+              <td class="mono">${esc(o.code)}</td>
+              <td>${esc(o.receiver_name)}${o.cod ? ` <span class="badge yellow">COD ${fmt(o.cod)}</span>` : ''}</td>
+              <td style="font-size:12px;color:var(--ink3)">${esc(o.address)}</td>
+              <td>${badgeFor(o.status)}</td>
+              <td>${o.receiver_phone ? `<a href="tel:${esc(o.receiver_phone)}" class="btn btn-sm btn-green">${DI.phone}</a>` : ''}</td>
+            </tr>`).join('') : '<tr><td colspan="5" class="empty">Faol jo\'natma yo\'q</td></tr>'}</tbody>
+        </table></div>
+      </div>`;
+  } else if (u.role === 'cashier') {
+    const k = await api('/cashier?period=today').catch(() => null);
+    roleBlock = k ? `
+      <div class="card">
+        <div class="card-head"><h3>${DI.money} Kassa — bugun</h3><button class="btn btn-primary btn-sm" onclick="state.route='cod'; renderShell()">Kassa / COD sahifasi</button></div>
+        <div class="card-body"><div class="stats-row dash-stats" style="margin:0">
+          <div class="stat g"><div class="stat-top"><div class="stat-ic">${DI.money}</div></div><div class="val">${fmt(k.by_payment['Naqd'] || 0)}</div><div class="lbl">Bugun naqd (so'm)</div></div>
+          <div class="stat"><div class="stat-top"><div class="stat-ic">${DI.money}</div></div><div class="val">${fmt(k.by_payment['Karta'] || 0)}</div><div class="lbl">Bugun karta (so'm)</div></div>
+          <div class="stat r"><div class="stat-top"><div class="stat-ic">${DI.inbox}</div><span class="dl down">${k.cod.collected.count} ta</span></div><div class="val">${fmt(k.cod.collected.sum)}</div><div class="lbl">COD: to'lanishi kerak</div></div>
+          <div class="stat y"><div class="stat-top"><div class="stat-ic">${DI.truck}</div><span class="dl">${k.cod.waiting.count} ta</span></div><div class="val">${fmt(k.cod.waiting.sum)}</div><div class="lbl">COD: yig'ilishi kutilmoqda</div></div>
+        </div></div>
+      </div>` : '';
+  } else if (isAdmin) {
+    const ho = await api('/handovers').catch(() => ({ debts: [] }));
+    const owe = ho.debts.filter(x => x.status === 'Ochiq');
+    roleBlock += owe.length ? `
+      <div class="card">
+        <div class="card-head"><h3>${DI.x} Qarzdor operatorlar (${owe.length})</h3><span class="badge red">jo'natma qabul qilish bloklangan</span></div>
+        <div class="card-body p0"><table>
+          <thead><tr><th>Operator</th><th>Filial</th><th>Smena</th><th>Sana</th><th>Qarz qoldig'i</th></tr></thead>
+          <tbody>${owe.map(x => `<tr><td><b>${esc(x.user)}</b></td><td>${esc(x.branch)} ${esc(x.branch_name)}</td><td class="mono">${esc(x.shift_code)}</td><td style="font-size:12px">${uzDate(x.created, true)}</td><td><b style="color:var(--red)">${fmt(x.remaining)} so'm</b></td></tr>`).join('')}</tbody>
+        </table></div>
+      </div>` : '';
+    const cr = (extra.couriers || []).map(k => `
+      <tr><td>${esc(k.name)}</td><td><span class="badge green">${k.delivered || 0} yetkazildi</span></td><td><span class="badge blue">${k.open || 0} ochiq</span></td></tr>`).join('');
+    roleBlock += `
+      <div class="card">
+        <div class="card-head"><h3>${DI.truck} Kuryerlar</h3>${searchInput('Kuryer ismi')}</div>
+        <div class="card-body p0"><table>
+          <thead><tr><th>Ism</th><th>Yetkazilgan</th><th>Ochiq</th></tr></thead>
+          <tbody>${cr || '<tr><td colspan="3" class="empty">Kuryer yo\'q</td></tr>'}</tbody>
+        </table></div>
+      </div>`;
+  }
+
+  return `
+    ${head}
+    ${cardsHtml}
+    ${u.role === 'operator' || u.role === 'cashier' ? roleBlock : ''}
+    <div class="card">
+      <div class="card-head"><h3>${DI.chart} ${chartTitle}</h3><span style="font-size:12px;color:var(--ink3)">Ustunga sichqonchani olib borsangiz, sana va tushum ko'rinadi</span></div>
+      <div class="card-body"><div class="chart-bars dash-chart">${d.series.some(x => x.count) ? bars : '<div class="empty" style="width:100%">Bu davrda jo\'natma yo\'q</div>'}</div></div>
+    </div>
+    <div class="dash-grid2">
+      <div class="card">
+        <div class="card-head"><h3>${DI.pie} Holatlar taqsimoti</h3><span style="font-size:12px;color:var(--ink3)">${c.total} ta</span></div>
+        <div class="card-body">${c.total ? dist : '<div class="empty">Ma\'lumot yo\'q</div>'}</div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>${DI.map} Viloyatlar bo'yicha</h3></div>
+        <div class="card-body">${regions || '<div class="empty">Ma\'lumot yo\'q</div>'}</div>
+      </div>
+    </div>
+    ${u.role === 'operator' || u.role === 'cashier' ? '' : roleBlock}
+    <div class="card">
+      <div class="card-head"><h3>${DI.cal} Oylar bo'yicha</h3><span style="font-size:12px;color:var(--ink3)">oxirgi 12 oy</span></div>
+      <div class="card-body p0"><table>
+        <thead><tr><th>Oy</th><th>Jo'natmalar</th><th>Yetkazildi</th><th>Yo'lda</th><th>Bekor</th><th>Tushum</th></tr></thead>
+        <tbody>${monthRows}</tbody>
+      </table></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>${DI.list} Shu davrdagi so'nggi jo'natmalar</h3>${searchInput('Kod, ism, viloyat yoki sana')}</div>
+      <div class="card-body p0"><table>
+        <thead><tr><th>Kod</th><th>Qabul qiluvchi</th><th>Viloyat</th><th>Qabul qilingan</th><th>Kim qabul qildi</th><th>Narx</th><th>Holat</th></tr></thead>
+        <tbody>${recentRows || '<tr><td colspan="7" class="empty">Bu davrda jo\'natma yo\'q</td></tr>'}</tbody>
+      </table></div>
+    </div>
+  `;
+};
+
+// --- Buyurtmalar ---
+const ORDER_STATUSES = ['Qabul qilindi', "Yo'lda", 'Yetkazildi', 'Bekor qilindi'];
+const ORDERS_PER_PAGE = 50;
+
+PAGES.orders = async (u) => {
+  const filter = state.orderFilter || { q: '', status: '', page: 1 };
+  const qs = new URLSearchParams({ per: String(ORDERS_PER_PAGE), page: String(filter.page || 1) });
+  if (filter.q) qs.set('q', filter.q);
+  if (filter.status) qs.set('status', filter.status);
+  const data = await api('/orders?' + qs.toString());
+  state.orders = data.items;
+  const canChange = ['admin', 'operator', 'manager', 'courier'].includes(u.role);
+  const canExport = ['admin', 'manager', 'operator', 'cashier'].includes(u.role);
+  const counts = data.counts || {};
+  const all = Object.values(counts).reduce((a, b) => a + b, 0);
+  const chips = ['', ...ORDER_STATUSES].map(s =>
+    `<button type="button" class="ls-chip${(filter.status || '') === s ? ' on' : ''}" data-st="${esc(s)}" onclick="applyOrderFilter(this.dataset.st)">${s ? esc(s) : 'Barchasi'}<b>${s ? (counts[s] || 0) : all}</b></button>`
+  ).join('');
+  const first = data.total ? (data.page - 1) * ORDERS_PER_PAGE + 1 : 0;
+  const last = Math.min(data.page * ORDERS_PER_PAGE, data.total);
+  const rows = data.items.map(o => `
+    <tr>
+      <td class="mono">${esc(o.code)}<div style="font-size:10px;color:var(--ink3)">${esc(o.barcode)}</div></td>
+      <td>${esc(o.receiver_name)}</td>
+      <td class="mono" style="font-size:11px">${esc(o.receiver_phone)}</td>
+      <td style="color:var(--ink3);font-size:12px">${esc(o.address)}</td>
+      <td>${fmt(o.price)} so'm</td>
+      <td>${badgeFor(o.status)}</td>
+      <td>${esc(o.courier_name || '—')}</td>
+      ${canChange ? `<td><button class="btn btn-sm btn-outline" onclick="viewOrder(${o.id})">Ko'rish</button></td>` : ''}
+    </tr>
+  `).join('');
+  return `
+    <div class="card">
+      <div class="card-head">
+        <h3 style="min-width:200px"><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg> Jo'natmalar (${data.total})</h3>
+        <input id="of-q" class="ls-input" type="search" value="${esc(filter.q)}" placeholder="Ism, telefon yoki pochta ID" onkeydown="if(event.key==='Enter')applyOrderFilter()">
+        <button class="btn btn-sm btn-primary" onclick="applyOrderFilter()"><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M20 20l-4.5-4.5"/></svg> Qidirish</button>
+        ${filter.q || filter.status ? `<button class="btn btn-sm btn-outline" onclick="clearOrderFilter()"><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M6 6l12 12M18 6L6 18"/></svg> Tozalash</button>` : ''}
+        ${canExport ? `<button class="btn btn-sm btn-primary" onclick="exportOrdersCSV()"><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg> CSV</button>` : ''}
+        ${u.role === 'operator' ? `<button class="btn btn-primary btn-sm" onclick="state.route='new-order'; renderShell()">+ Yangi</button>` : ''}
+      </div>
+      <div class="ls-bar">${chips}</div>
+      <div class="card-body p0">
+        <table>
+          <thead><tr><th>Kod</th><th>Qabul qiluvchi</th><th>Telefon</th><th>Manzil</th><th>Narx</th><th>Holat</th><th>Kuryer</th>${canChange ? '<th></th>' : ''}</tr></thead>
+          <tbody>${rows || `<tr><td colspan="${canChange ? 8 : 7}" class="empty">Natija topilmadi</td></tr>`}</tbody>
+        </table>
+      </div>
+      ${data.pages > 1 ? `
+        <div class="ls-pager">
+          <span>${first}–${last} / ${data.total}</span>
+          <button class="btn btn-sm btn-outline" ${data.page <= 1 ? 'disabled' : ''} onclick="orderPage(${data.page - 1})">‹ Oldingi</button>
+          <button class="btn btn-sm btn-outline" ${data.page >= data.pages ? 'disabled' : ''} onclick="orderPage(${data.page + 1})">Keyingi ›</button>
+        </div>` : ''}
+    </div>
+  `;
+};
+
+function applyOrderFilter(status) {
+  const prev = state.orderFilter || {};
+  state.orderFilter = {
+    q: document.getElementById('of-q').value.trim(),
+    status: status === undefined ? (prev.status || '') : status,
+    page: 1,
+  };
+  renderPage();
+}
+function orderPage(p) {
+  state.orderFilter = { ...(state.orderFilter || { q: '', status: '' }), page: p };
+  renderPage();
+}
+function clearOrderFilter() {
+  state.orderFilter = { q: '', status: '', page: 1 };
+  renderPage();
+}
+function exportOrdersCSV() {
+  const f = state.orderFilter || {};
+  const qs = new URLSearchParams();
+  if (f.q) qs.set('q', f.q);
+  if (f.status) qs.set('status', f.status);
+  downloadCSV('/orders/export' + (qs.toString() ? '?' + qs.toString() : ''));
+}
+window.applyOrderFilter = applyOrderFilter;
+window.orderPage = orderPage;
+window.clearOrderFilter = clearOrderFilter;
+window.exportOrdersCSV = exportOrdersCSV;
+
+function badgeFor(status) {
+  const map = {
+    'Qabul qilindi': 'blue',
+    "Yo'lda": 'yellow',
+    'Yetkazildi': 'green',
+    'Bekor qilindi': 'red',
+  };
+  return `<span class="badge ${map[status] || 'gray'}">${esc(status)}</span>`;
+}
+
+async function viewOrder(id) {
+  const o = state.orders.find(x => x.id === id);
+  if (!o) return;
+  const u = state.user;
+  const canStatus = ['admin', 'operator', 'manager'].includes(u.role) || (u.role === 'courier' && o.courier_id === u.id);
+  showModal(`
+    <h3>${esc(o.code)}</h3>
+    <div style="font-size:13px;color:var(--ink3);margin-bottom:12px">Shtrix-kod: <span class="mono">${esc(o.barcode)}</span></div>
+    <div style="display:grid;grid-template-columns:120px 1fr;gap:8px 16px;font-size:13px;margin-bottom:14px">
+      <div style="color:var(--ink3)">Yuboruvchi:</div><div>${esc(o.sender_name)} <span class="mono">(${esc(o.sender_phone)})</span></div>
+      <div style="color:var(--ink3)">Qabul qiluvchi:</div><div>${esc(o.receiver_name)} <span class="mono">(${esc(o.receiver_phone)})</span></div>
+      <div style="color:var(--ink3)">Manzil:</div><div>${esc(o.address)}</div>
+      <div style="color:var(--ink3)">Mahsulot:</div><div>${esc(o.product)}</div>
+      <div style="color:var(--ink3)">Og'irlik:</div><div>${o.weight} kg</div>
+      <div style="color:var(--ink3)">Narx:</div><div><b>${fmt(o.price)} so'm</b></div>
+      ${o.category ? `<div style="color:var(--ink3)">Yuk turi:</div><div>${esc(o.category)}</div>` : ''}
+      <div style="color:var(--ink3)">Kuryer:</div><div>${esc(o.courier_name || '—')}</div>
+      <div style="color:var(--ink3)">Mashina:</div><div>${esc(o.vehicle || '—')}</div>
+      <div style="color:var(--ink3)">Holat:</div><div>${badgeFor(o.status)}</div>
+    </div>
+    ${canStatus && !['Yetkazildi','Bekor qilindi'].includes(o.status) ? `
+      <div class="form-row">
+        <label>Holatni o'zgartirish</label>
+        <select id="new-status">
+          <option value="">— tanlang —</option>
+          ${(u.role === 'courier' ? ["Yo'lda","Yetkazildi","Bekor qilindi"] : ["Qabul qilindi","Yo'lda","Yetkazildi","Bekor qilindi"])
+            .map(s => `<option value="${s}">${s}</option>`).join('')}
+        </select>
+      </div>
+      <div class="form-row"><label>Izoh / sabab</label><input id="status-reason" placeholder="Bekor qilsa, sabab majburiy"></div>
+    ` : ''}
+    <div class="modal-actions">
+      <button class="btn btn-outline" onclick="closeModal()">Yopish</button>
+      ${o.delivery_proof || o.proof_key ? `<button class="btn btn-outline" onclick="viewPOD(${id})"><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="2.5" y="7" width="19" height="13" rx="2"/><path d="M8 7l1.5-3h5L16 7"/><circle cx="12" cy="13.5" r="3.5"/></svg> Isbot</button>` : ''}
+      <button class="btn btn-green" onclick="openWaybill(state.orders.find(x=>x.id===${id}))"><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="5" y="9" width="14" height="7" rx="1"/><path d="M7 9V4h10v5"/><path d="M7 16v4h10v-4"/></svg> Yorliq</button>
+      ${canStatus && !['Yetkazildi','Bekor qilindi'].includes(o.status) ? `<button class="btn btn-primary" onclick="updateStatus(${id})">Saqlash</button>` : ''}
+    </div>
+  `);
+}
+
+async function updateStatus(id) {
+  const status = document.getElementById('new-status').value;
+  const reason = document.getElementById('status-reason').value.trim();
+  if (!status) return toast('Holatni tanlang', 'error');
+
+  // Agar kuryer "Yetkazildi" qilsa — POD modalini ko'rsatamiz
+  if (status === 'Yetkazildi' && state.user.role === 'courier') {
+    closeModal();
+    openPODModal(id, reason);
+    return;
+  }
+
+  try {
+    await api('/orders/' + id + '/status', { method: 'POST', body: JSON.stringify({ status, reason }) });
+    closeModal();
+    toast('Holat yangilandi', 'success');
+    renderPage();
+  } catch (e) {
+    toast(e.message, 'error');
+  }
+}
+
+// ----- POD (Yetkazish isboti) modal -----
+function openPODModal(orderId, reason) {
+  const o = state.orders.find(x => x.id === orderId) || {};
+  window._podReason = reason || '';
+  _podImage = null;
+  showModal(`
+    <h3><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="2.5" y="7" width="19" height="13" rx="2"/><path d="M8 7l1.5-3h5L16 7"/><circle cx="12" cy="13.5" r="3.5"/></svg> Yetkazish isboti — ${esc(o.code || '')}</h3>
+    <p style="color:var(--ink3);font-size:13px;margin-bottom:14px">
+      Rasm va imzo orqali yetkazish isbotini saqlang.
+    </p>
+
+    <div class="form-row">
+      <label><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="2.5" y="7" width="19" height="13" rx="2"/><path d="M8 7l1.5-3h5L16 7"/><circle cx="12" cy="13.5" r="3.5"/></svg> Rasm (yoki hujjat)</label>
+      <input type="file" id="pod-img" accept="image/*" capture="environment" onchange="onPODImage(event)">
+      <img id="pod-preview" style="max-width:100%;max-height:180px;margin-top:8px;border-radius:10px;display:none">
+    </div>
+
+    <div class="form-row">
+      <label><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M4 20l4-1 11-11-3-3L5 16l-1 4z"/></svg> Qabul qiluvchi imzosi</label>
+      <div style="border:2px dashed var(--border);border-radius:10px;background:#fafafa">
+        <canvas id="pod-sig" width="440" height="140" style="display:block;width:100%;height:140px;touch-action:none"></canvas>
+      </div>
+      <button type="button" class="btn btn-sm btn-outline" onclick="clearSig()" style="margin-top:6px"><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/></svg> Tozalash</button>
+    </div>
+
+    <div class="form-row">
+      <label>Qabul qiluvchi ismi</label>
+      <input id="pod-name" value="${esc(o.receiver_name || '')}" placeholder="Ism Familiya">
+    </div>
+
+    <div class="form-row">
+      <label>Izoh (ixtiyoriy)</label>
+      <input id="pod-note" placeholder="Masalan: eshik oldida qoldirildi">
+    </div>
+
+    <div class="modal-actions">
+      <button class="btn btn-outline" onclick="closeModal()">Bekor</button>
+      <button class="btn btn-green" id="pod-submit" onclick="submitPOD(${orderId}, window._podReason)"><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.5 2.5L16 9"/></svg> Yetkazdim</button>
+    </div>
+  `);
+  initSigCanvas();
+}
+
+let _podImage = null;
+let _sigCtx = null;
+let _sigDrawing = false;
+
+function onPODImage(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  if (file.size > 3 * 1024 * 1024) {
+    toast('Rasm 3 MB dan katta', 'error');
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    _podImage = reader.result;
+    const img = document.getElementById('pod-preview');
+    img.src = _podImage;
+    img.style.display = 'block';
+  };
+  reader.readAsDataURL(file);
+}
+
+function initSigCanvas() {
+  const c = document.getElementById('pod-sig');
+  if (!c) return;
+  const ctx = c.getContext('2d');
+  _sigCtx = ctx;
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 2.5;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  function pos(e) {
+    const r = c.getBoundingClientRect();
+    const t = e.touches ? e.touches[0] : e;
+    return { x: (t.clientX - r.left) * (c.width / r.width), y: (t.clientY - r.top) * (c.height / r.height) };
+  }
+  function start(e) { e.preventDefault(); _sigDrawing = true; const p = pos(e); ctx.beginPath(); ctx.moveTo(p.x, p.y); }
+  function move(e) { if (!_sigDrawing) return; e.preventDefault(); const p = pos(e); ctx.lineTo(p.x, p.y); ctx.stroke(); }
+  function end(e) { _sigDrawing = false; }
+
+  c.addEventListener('mousedown', start);
+  c.addEventListener('mousemove', move);
+  c.addEventListener('mouseup', end);
+  c.addEventListener('mouseleave', end);
+  c.addEventListener('touchstart', start, { passive: false });
+  c.addEventListener('touchmove', move, { passive: false });
+  c.addEventListener('touchend', end);
+}
+
+function clearSig() {
+  const c = document.getElementById('pod-sig');
+  if (c && _sigCtx) _sigCtx.clearRect(0, 0, c.width, c.height);
+}
+
+function isSigEmpty() {
+  const c = document.getElementById('pod-sig');
+  if (!c) return true;
+  const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+  for (let i = 3; i < d.length; i += 4) if (d[i] > 0) return false;
+  return true;
+}
+
+async function submitPOD(orderId, reason) {
+  if (!_podImage) return toast('Rasm yuklang', 'error');
+  const sig = isSigEmpty() ? '' : document.getElementById('pod-sig').toDataURL('image/png');
+  const name = document.getElementById('pod-name').value.trim();
+  const note = document.getElementById('pod-note').value.trim();
+  const btn = document.getElementById('pod-submit');
+  if (btn) { if (btn.disabled) return; btn.disabled = true; }
+
+  try {
+    await api('/orders/' + orderId + '/proof', {
+      method: 'POST',
+      body: JSON.stringify({ image: _podImage, signature: sig, receiver_name: name, note }),
+    });
+    await api('/orders/' + orderId + '/status', {
+      method: 'POST',
+      body: JSON.stringify({ status: 'Yetkazildi', reason: reason || 'POD bilan' }),
+    });
+    closeModal();
+    _podImage = null;
+    toast('✅ Yetkazildi (POD saqlandi)', 'success');
+    renderPage();
+  } catch (e) {
+    if (btn) btn.disabled = false;
+    toast(e.message, 'error');
+  }
+}
+
+// POD ko'rish (admin/mijoz uchun)
+async function viewPOD(orderId) {
+  try {
+    const p = await api('/orders/' + orderId + '/proof');
+    showModal(`
+      <h3><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="2.5" y="7" width="19" height="13" rx="2"/><path d="M8 7l1.5-3h5L16 7"/><circle cx="12" cy="13.5" r="3.5"/></svg> Yetkazish isboti</h3>
+      <div style="margin-bottom:12px"><b>Qabul qiluvchi:</b> ${esc(p.receiver_name)}</div>
+      <div style="margin-bottom:12px;font-size:12px;color:var(--ink3)">${esc(p.time)} — ${esc(p.by)}</div>
+      ${p.image ? `<div style="margin-bottom:14px"><img src="${p.image}" style="max-width:100%;border-radius:10px"></div>` : ''}
+      ${p.signature ? `<div style="margin-bottom:14px"><b>Imzo:</b><br><img src="${p.signature}" style="max-width:100%;border:1px solid var(--border);border-radius:10px;background:#fff"></div>` : ''}
+      ${p.note ? `<div style="padding:10px;background:var(--bg3);border-radius:8px;font-size:13px">${esc(p.note)}</div>` : ''}
+      <div class="modal-actions"><button class="btn btn-outline" onclick="closeModal()">Yopish</button></div>
+    `);
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+// --- Yangi buyurtma ---
+PAGES['new-order'] = async (u) => {
+  if (!state.dict) state.dict = await api('/dict');
+  const regions = Object.keys(state.dict.regions);
+  const couriers = await api('/couriers').catch(() => []);
+  const tariff = await api('/tariff').catch(() => ({}));
+  const vehicles = u.role === 'customer' ? [] : (await api('/vehicles').catch(() => [])).filter(v => v.active);
+  const office = u.office; // operator smena ochgan filial — backend beradi
+  state.priceDirty = false;
+  if (u.role === 'operator') {
+    const me = await api('/me').catch(() => u);
+    state.user.debt = me.debt;
+    if (me.debt > 0) return debtBanner(me.debt);
+  }
+
+  const officeChip = office ? `
+    <div class="office-chip">
+      <span class="ic"><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="4" y="2" width="16" height="20" rx="1"/><path d="M9 7h1M14 7h1M9 11h1M14 11h1M9 15h1M14 15h1"/><path d="M10 22v-4h4v4"/></svg></span>
+      <div>
+        <div class="n">${esc(office.code)} - ${esc(office.name)}</div>
+        <div class="a">${esc(office.address || [office.region, office.district].filter(Boolean).join(', '))}</div>
+      </div>
+    </div>
+    <input type="hidden" id="f-sb" value="${esc(office.code)} - ${esc(office.name)}">
+  ` : `
+    <div class="err-msg"><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M12 3l10 18H2L12 3z"/><path d="M12 10v4"/><path d="M12 17h.01"/></svg> Smena ochilmagan — avval "Smena" bo'limida ofis tanlab smenani oching.</div>
+    <input type="hidden" id="f-sb" value="">
+  `;
+
+  const contents = (state.dict.contents || []).concat(['Boshqa']);
+  const pkgTypes = (state.dict.packaging || []).map(g => g.type);
+
+  return `
+    <div class="order-wrap">
+      <div class="order-pane left">
+        <h4><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6"/></svg> Yuboruvchi</h4>
+        ${officeChip}
+        <div class="order-grid2">
+          <div class="mini-row"><label>Telefon raqami</label><input id="f-sp" type="tel" data-phone placeholder="+998 90 123 45 67" onblur="lookupSender()"></div>
+          <div class="mini-row"><label>Yuboruvchi ismi</label><input id="f-sn" placeholder="Ism Familiya"></div>
+        </div>
+        <div style="font-size:11px;color:var(--ink3);margin:-4px 0 10px"><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="11" r="2"/><path d="M5.5 16c0-1.7 1.3-3 3-3s3 1.3 3 3"/><path d="M14 10h4M14 14h4"/></svg> Telefon bo'yicha eski mijoz avtomatik topiladi</div>
+
+        <div class="mini-row">
+          <label>Yuk turi</label>
+          <select id="f-cat" onchange="updateQuote()">
+            ${(tariff.categories || []).map(c => `<option value="${esc(c.name)}">${esc(c.name)}${c.pct ? ` (+${c.pct}%)` : ''}</option>`).join('')}
+          </select>
+        </div>
+        <div class="order-grid2">
+          <div class="mini-row">
+            <label>Ichkarida (mahsulot turi)</label>
+            <select id="f-content" onchange="toggleContentCustom()">
+              ${contents.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="mini-row" id="f-content-custom-row" style="display:none">
+            <label>Qaysi mahsulot?</label>
+            <input id="f-content-custom" placeholder="Masalan: kitob">
+          </div>
+        </div>
+
+        <div class="order-grid4">
+          <div class="mini-row"><label>Og'irligi (kg)</label><input id="f-wt" type="number" step="0.1" value="1" min="0.1" oninput="debounceQuote()"></div>
+          <div class="mini-row"><label>Parcha (№)</label><input id="f-qty" type="number" value="1" min="1"></div>
+          <div class="mini-row">
+            <label>Qadoq turi</label>
+            <select id="f-pkg-type" onchange="updatePkgSizes()">
+              <option value="">— tanlang —</option>
+              ${pkgTypes.map(t => `<option>${esc(t)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="mini-row">
+            <label>O'lcham</label>
+            <select id="f-pkg-size" disabled onchange="updateQuote()">
+              <option value="">— avval turini tanlang —</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="order-grid3">
+          <div class="mini-row"><label>Kengligi (sm)</label><input id="f-width" type="number" step="0.1" value="0" min="0" oninput="debounceQuote()"></div>
+          <div class="mini-row"><label>Balandligi (sm)</label><input id="f-height" type="number" step="0.1" value="0" min="0" oninput="debounceQuote()"></div>
+          <div class="mini-row"><label>Uzunligi (sm)</label><input id="f-length" type="number" step="0.1" value="0" min="0" oninput="debounceQuote()"></div>
+        </div>
+        <div class="mini-row"><label>Hajmi (sm³)</label><input id="f-vol" value="0" readonly style="background:var(--bg3)"></div>
+
+        <div class="order-grid2">
+          <div class="mini-row">
+            <label>Kuryer</label>
+            <select id="f-cour"><option value="">— avtomatik —</option>${couriers.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select>
+          </div>
+          <div class="mini-row"><label>Qo'shimcha xizmat (so'm)</label><input id="f-extra" type="number" value="0" min="0" oninput="debounceQuote()"></div>
+        </div>
+        ${vehicles.length ? `
+        <div class="mini-row">
+          <label>Mashina (qaysi mashinada ketadi)</label>
+          <select id="f-veh"><option value="">— tanlanmagan —</option>${vehicles.map(v => `<option value="${v.id}">${esc(v.name)} · ${esc(v.plate)}${v.region ? ' · ' + esc(v.region) : ''}${v.driver ? ' (' + esc(v.driver) + ')' : ''}</option>`).join('')}</select>
+        </div>` : ''}
+        <div class="mini-row"><label>Izoh</label><input id="f-note" placeholder="Ixtiyoriy"></div>
+      </div>
+
+      <div class="order-pane">
+        <h4><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M12 21s7-6.5 7-11.5a7 7 0 10-14 0C5 14.5 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.3"/></svg> Qabul qiluvchi</h4>
+
+        <div class="toggle-row">
+          <div class="toggle-sw" id="f-door-sw" onclick="toggleDoor()"></div>
+          <span class="toggle-lbl"><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg> Eshikkacha yetkazib berish</span>
+          <input type="hidden" id="f-door" value="0">
+        </div>
+
+        <div class="order-grid2">
+          <div class="mini-row"><label>Telefon raqami</label><input id="f-rp" type="tel" data-phone placeholder="+998 90 123 45 67" onblur="lookupReceiver()"></div>
+          <div class="mini-row"><label>Telefon (qo'shimcha)</label><input id="f-rp2" type="tel" data-phone placeholder="ixtiyoriy"></div>
+        </div>
+        <div class="mini-row"><label>Qabul qiluvchi ismi</label><input id="f-rn" placeholder="Ism Familiya"></div>
+
+        <div class="order-grid2">
+          <div class="mini-row">
+            <label>Mintaqa (viloyat)</label>
+            <select id="f-rr" onchange="updateDistrictList(); updateQuote()"><option value="">— tanlang —</option>${regions.map(r => `<option>${esc(r)}</option>`).join('')}</select>
+          </div>
+          <div class="mini-row">
+            <label>Tuman / shahar</label>
+            <input id="f-rd" list="district-list" placeholder="Tanlang yoki yozing">
+            <datalist id="district-list"></datalist>
+          </div>
+        </div>
+        <div class="mini-row"><label>Manzil</label><input id="f-addr" placeholder="Ko'cha, uy, mo'ljal..."></div>
+
+        <div class="receipt-box" id="receipt-box">
+          <div class="org">${esc(state.dict.org?.name || 'TezExpress')}</div>
+          <div class="meta">
+            INN: ${esc(state.dict.org?.inn || '')} · ${esc(state.dict.org?.site || '')}<br>
+            ${esc(state.dict.org?.address || '')}<br>
+            ${new Date().toLocaleString('uz-UZ')}
+          </div>
+          <table>
+            <tr><td colspan="2" id="q-info" style="font-size:11px;opacity:0.7;padding-bottom:4px"></td></tr>
+            <tr><td>Yetkazish tarifi:</td><td style="text-align:right" id="q-tariff">0 so'm</td></tr>
+            <tr><td>Qadoq (paket/karobka):</td><td style="text-align:right" id="q-pkg">0 so'm</td></tr>
+            <tr><td>Eshikkacha yetkazish:</td><td style="text-align:right" id="q-door">0 so'm</td></tr>
+            <tr><td>Qo'shimcha xizmat:</td><td style="text-align:right" id="q-extra">0 so'm</td></tr>
+            <tr><td>QQS:</td><td style="text-align:right" id="q-vat">0 so'm</td></tr>
+            <tr><td>Taklif narx:</td><td style="text-align:right" id="q-suggest">0 so'm</td></tr>
+          </table>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">
+            <div class="mini-row" style="margin:0"><label style="color:rgba(255,255,255,0.5)">COD (naloplatejniy)</label><input id="f-cod" type="number" value="0" min="0" style="background:rgba(255,255,255,0.08);border-color:rgba(255,255,255,0.2);color:#fff"></div>
+            <div class="mini-row" style="margin:0"><label style="color:rgba(255,255,255,0.5)">To'lov turi</label>
+              <select id="f-pay" style="background:rgba(255,255,255,0.08);border-color:rgba(255,255,255,0.2);color:#fff">
+                <option>Naqd</option><option>Karta</option><option>Balans</option><option>To'lanmagan</option>
+              </select>
+            </div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px">
+            <span style="font-weight:700">Yakuniy summa:</span>
+            <div style="display:flex;align-items:center;gap:8px">
+              <button type="button" onclick="resetToSuggested()" title="Taklif narxga qaytarish" style="background:none;border:none;color:#60a5fa;font-size:18px;cursor:pointer"><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M4 12a8 8 0 0113.7-5.7L20 8"/><path d="M20 4v4h-4"/><path d="M20 12a8 8 0 01-13.7 5.7L4 16"/><path d="M4 20v-4h4"/></svg></button>
+              <input id="f-price" class="price-edit" type="number" value="0" oninput="state.priceDirty=true">
+            </div>
+          </div>
+          <div class="cashier">Kassir: ${esc(u.name)}</div>
+        </div>
+
+        <div style="display:flex;gap:10px;margin-top:14px">
+          <button class="btn btn-primary" style="flex:1" onclick="createOrder()"><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M5 3h12l4 4v14H5z"/><path d="M8 3v6h8V3"/><path d="M7 14h10v6H7z"/></svg> Saqlash</button>
+          <button class="btn" style="background:var(--yellow);color:#fff" onclick="duplicateSender()"><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 3h6v3H9z"/><path d="M8.5 11h7M8.5 15h7"/></svg> Nusxalash</button>
+        </div>
+      </div>
+    </div>
+  `;
+};
+
+function initNewOrderPage() {
+  updateQuote();
+}
+PAGE_HOOKS['new-order'] = initNewOrderPage;
+
+function toggleContentCustom() {
+  const v = document.getElementById('f-content').value;
+  document.getElementById('f-content-custom-row').style.display = v === 'Boshqa' ? '' : 'none';
+}
+
+function toggleDoor() {
+  const sw = document.getElementById('f-door-sw');
+  const hidden = document.getElementById('f-door');
+  const on = !sw.classList.contains('on');
+  sw.classList.toggle('on', on);
+  hidden.value = on ? '1' : '0';
+  updateQuote();
+}
+
+function updateDistrictList() {
+  const region = document.getElementById('f-rr').value;
+  const list = document.getElementById('district-list');
+  const districts = (state.dict.regions && state.dict.regions[region]) || [];
+  list.innerHTML = districts.map(d => `<option value="${esc(d)}">`).join('');
+}
+
+// Qadoqlash: turi tanlanganda o'lcham menyusi o'sha turga mos to'ldiriladi (Paket -> S/M/L/XL, Qutisi -> 0.3/0.5/1...)
+function updatePkgSizes() {
+  const type = document.getElementById('f-pkg-type').value;
+  const sizeSel = document.getElementById('f-pkg-size');
+  const group = (state.dict.packaging || []).find(g => g.type === type);
+  if (!group) {
+    sizeSel.innerHTML = '<option value="">— avval turini tanlang —</option>';
+    sizeSel.disabled = true;
+    updateQuote();
+    return;
+  }
+  sizeSel.disabled = false;
+  sizeSel.innerHTML = '<option value="">— o\'lchamni tanlang —</option>' +
+    group.sizes.map(s => `<option value="${esc(s.size)}">${esc(s.size)} (${fmt(s.price)} so'm)</option>`).join('');
+  updateQuote();
+}
+
+function packageValue() {
+  const t = document.getElementById('f-pkg-type')?.value;
+  const s = document.getElementById('f-pkg-size')?.value;
+  return t && s ? `${t} - ${s}` : '';
+}
+window.updatePkgSizes = updatePkgSizes;
+
+let _quoteTimer = null;
+let _quoteSeq = 0;
+function debounceQuote() {
+  clearTimeout(_quoteTimer);
+  _quoteTimer = setTimeout(updateQuote, 250);
+}
+
+async function updateQuote() {
+  const weight = parseFloat(document.getElementById('f-wt')?.value) || 0;
+  const length = parseFloat(document.getElementById('f-length')?.value) || 0;
+  const width = parseFloat(document.getElementById('f-width')?.value) || 0;
+  const height = parseFloat(document.getElementById('f-height')?.value) || 0;
+  const door = document.getElementById('f-door')?.value === '1';
+  const extra = parseFloat(document.getElementById('f-extra')?.value) || 0;
+  const region = document.getElementById('f-rr')?.value || '';
+  const category = document.getElementById('f-cat')?.value || '';
+  if (!document.getElementById('receipt-box')) return;
+  const seq = ++_quoteSeq;
+
+  try {
+    const q = await api('/quote', { method: 'POST', body: JSON.stringify({
+      weight, length, width, height, door_delivery: door, extra_service: extra,
+      receiver_region: region, category, package: packageValue() }) });
+    if (seq !== _quoteSeq) return;  // kechikkan eski javob yangisini bosib ketmasin
+    document.getElementById('q-info').textContent =
+      `${region || 'Viloyat tanlanmagan'}: ${fmt(q.region_price)} so'm` + (q.category_pct ? ` · ${category} +${q.category_pct}%` : '');
+    document.getElementById('q-tariff').textContent = fmt(q.tariff) + " so'm";
+    document.getElementById('q-pkg').textContent = fmt(q.packaging) + " so'm";
+    document.getElementById('q-door').textContent = fmt(q.door_fee) + " so'm";
+    document.getElementById('q-extra').textContent = fmt(q.extra_service) + " so'm";
+    document.getElementById('q-vat').textContent = fmt(q.vat_amount) + " so'm";
+    document.getElementById('q-suggest').textContent = fmt(q.price) + " so'm";
+    document.getElementById('f-vol').value = fmt(q.volume_cm3);
+    if (!state.priceDirty) document.getElementById('f-price').value = q.price;
+    state.lastQuote = q;
+  } catch (e) { /* jim o'tkazamiz — forma to'ldirilmagan bo'lishi mumkin */ }
+}
+
+function resetToSuggested() {
+  state.priceDirty = false;
+  if (state.lastQuote) document.getElementById('f-price').value = state.lastQuote.price;
+  toast('Narx taklif bo\'yicha tiklandi', 'success');
+}
+
+async function lookupSender() {
+  const phone = document.getElementById('f-sp').value.replace(/\D/g, '').slice(-9);
+  if (phone.length < 9) return;
+  try {
+    const list = await api('/customers?q=' + phone);
+    const match = list.find(c => c.phone.replace(/\D/g, '').endsWith(phone));
+    if (match && !document.getElementById('f-sn').value) {
+      document.getElementById('f-sn').value = match.name;
+      toast(`📇 Topildi: ${match.name}`, 'success');
+    }
+  } catch (e) { /* jim */ }
+}
+
+async function lookupReceiver() {
+  const phone = document.getElementById('f-rp').value.replace(/\D/g, '').slice(-9);
+  if (phone.length < 9) return;
+  try {
+    const list = await api('/customers?q=' + phone);
+    const match = list.find(c => c.phone.replace(/\D/g, '').endsWith(phone));
+    if (match) {
+      if (!document.getElementById('f-rn').value) document.getElementById('f-rn').value = match.name;
+      if (!document.getElementById('f-addr').value && match.address) document.getElementById('f-addr').value = match.address;
+      toast(`📇 Topildi: ${match.name}`, 'success');
+    }
+  } catch (e) { /* jim */ }
+}
+
+function duplicateSender() {
+  // Yuboruvchi ma'lumotlarini saqlab, qabul qiluvchi va narxni tozalaydi (tez-tez bitta mijoz bir nechta parcha yuboradi)
+  ['f-rn', 'f-rp', 'f-rp2', 'f-addr', 'f-rd', 'f-cod'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+  document.getElementById('f-rr').value = '';
+  state.priceDirty = false;
+  updateQuote();
+  document.getElementById('f-rn').focus();
+  toast('✅ Yuboruvchi saqlandi — keyingi parcha uchun qabul qiluvchini kiriting', 'success');
+}
+
+async function createOrder() {
+  const content = document.getElementById('f-content').value;
+  const contentCustom = document.getElementById('f-content-custom').value.trim();
+  const product = (content === 'Boshqa' && contentCustom) ? contentCustom : content;
+
+  const body = {
+    category: document.getElementById('f-cat').value,
+    sender_name: document.getElementById('f-sn').value,
+    sender_phone: document.getElementById('f-sp').value,
+    sender_branch: document.getElementById('f-sb').value,
+    receiver_name: document.getElementById('f-rn').value,
+    receiver_phone: document.getElementById('f-rp').value,
+    receiver_phone2: document.getElementById('f-rp2').value,
+    receiver_region: document.getElementById('f-rr').value,
+    receiver_district: document.getElementById('f-rd').value,
+    address: document.getElementById('f-addr').value,
+    product: product,
+    package: packageValue(),
+    weight: parseFloat(document.getElementById('f-wt').value),
+    quantity: parseInt(document.getElementById('f-qty').value) || 1,
+    length: parseFloat(document.getElementById('f-length').value) || 0,
+    width: parseFloat(document.getElementById('f-width').value) || 0,
+    height: parseFloat(document.getElementById('f-height').value) || 0,
+    door_delivery: document.getElementById('f-door').value === '1',
+    extra_service: parseFloat(document.getElementById('f-extra').value) || 0,
+    price: parseFloat(document.getElementById('f-price').value),
+    cod: parseInt(document.getElementById('f-cod').value) || 0,
+    payment_type: document.getElementById('f-pay').value,
+    courier_id: document.getElementById('f-cour').value || null,
+    vehicle_id: document.getElementById('f-veh')?.value || null,
+    note: document.getElementById('f-note').value,
+  };
+  try {
+    const o = await api('/orders', { method: 'POST', body: JSON.stringify(body) });
+    toast(`Buyurtma ${o.code} saqlandi — yorliq ochilmoqda`, 'success');
+    openWaybill(o);
+    state.route = 'orders';
+    renderShell();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+window.initNewOrderPage = initNewOrderPage;
+window.toggleContentCustom = toggleContentCustom;
+window.toggleDoor = toggleDoor;
+window.updateDistrictList = updateDistrictList;
+window.debounceQuote = debounceQuote;
+window.updateQuote = updateQuote;
+window.resetToSuggested = resetToSuggested;
+window.lookupSender = lookupSender;
+window.lookupReceiver = lookupReceiver;
+window.duplicateSender = duplicateSender;
+window.createOrder = createOrder;
+
+// --- Modal helpers ---
+function showModal(html) {
+  const bg = document.createElement('div');
+  bg.className = 'modal-bg';
+  bg.id = 'modal-bg';
+  bg.innerHTML = `<div class="modal">${html}</div>`;
+  bg.onclick = (e) => { if (e.target === bg) closeModal(); };
+  document.body.appendChild(bg);
+  labelTables(bg);
+}
+function closeModal() {
+  const m = document.getElementById('modal-bg');
+  if (m) m.remove();
+}
+
+// ------ Boot ------
+async function boot() {
+  try {
+    const me = await api('/me');
+    state.user = me;
+    renderShell();
+  } catch {
+    state.token = '';
+    localStorage.removeItem('bts_token');
+    renderLogin();
+  }
+}
+
+function route() {
+  if (state.token) return boot();
+  if (location.hash === '#login') return renderLogin();
+  if (typeof renderLanding === 'function') renderLanding();
+  else renderLogin();
+}
+
+window.addEventListener('hashchange', route);
+window.addEventListener('DOMContentLoaded', route);

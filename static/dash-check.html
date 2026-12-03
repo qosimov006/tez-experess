@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<title>Dashboard — natija</title>
+<link rel="stylesheet" href="/style.css">
+<style>body{background:var(--bg);padding:20px}.col{max-width:480px;display:inline-block;vertical-align:top;margin-right:16px}</style>
+</head>
+<body>
+<div class="col"><h3 style="color:var(--navy);margin-bottom:10px">💼 Operator</h3><div id="op"></div></div>
+<div class="col"><h3 style="color:var(--navy);margin-bottom:10px">🚴 Kuryer</h3><div id="co"></div></div>
+<div class="col"><h3 style="color:var(--navy);margin-bottom:10px">💰 Kassir</h3><div id="ca"></div></div>
+
+<script>
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function fmt(n){return Number(n||0).toLocaleString('uz-UZ');}
+const badgeMap={'Qabul qilindi':'blue',"Yo'lda":'yellow','Yetkazildi':'green','Bekor qilindi':'red'};
+function badgeFor(s){return `<span class="badge ${badgeMap[s]||'gray'}">${esc(s)}</span>`;}
+
+async function login(u,p){const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:u,password:p})});return r.json();}
+async function mystats(t){const r=await fetch('/api/mystats',{headers:{'Authorization':'Bearer '+t}});return r.json();}
+
+function statsRow(s){
+  return `<div class="stats-row" style="grid-template-columns:repeat(4,1fr)">
+    <div class="stat"><div class="stat-top"><div class="stat-ic">📦</div></div><div class="val">${s.total||0}</div><div class="lbl">Jami</div></div>
+    <div class="stat g"><div class="stat-top"><div class="stat-ic">✅</div></div><div class="val">${s.Yetkazildi||0}</div><div class="lbl">Yetkazildi</div></div>
+    <div class="stat y"><div class="stat-top"><div class="stat-ic">🚚</div></div><div class="val">${s["Yo'lda"]||0}</div><div class="lbl">Yo'lda</div></div>
+    <div class="stat p"><div class="stat-top"><div class="stat-ic">📅</div></div><div class="val">${s.today||0}</div><div class="lbl">Bugun</div></div>
+  </div>`;
+}
+function chart(s){
+  const mx=Math.max(1,...((s.days||[]).map(d=>d.count)));
+  const bars=(s.days||[]).map(d=>`<div class="bar-col"><div class="bar-fill" style="height:${Math.max(4,d.count/mx*100)}px"></div><div class="bar-lbl">${d.date.slice(5)}</div></div>`).join('');
+  return `<div class="card"><div class="card-head"><h3>📈 So'nggi 7 kun</h3></div><div class="card-body"><div class="chart-bars" style="height:120px">${bars}</div></div></div>`;
+}
+function recentTbl(s){
+  const rows=(s.recent||[]).slice(0,5).map(o=>`<tr><td class="mono">${esc(o.code)}</td><td>${esc(o.receiver_name)}</td><td>${fmt(o.price)}</td><td>${badgeFor(o.status)}</td></tr>`).join('');
+  return `<div class="card"><div class="card-head"><h3>📋 So'nggi jo'natmalar</h3></div><div class="card-body p0"><table><thead><tr><th>Kod</th><th>Qabul</th><th>Narx</th><th>Holat</th></tr></thead><tbody>${rows||'<tr><td colspan=4 class=empty>yo\'q</td></tr>'}</tbody></table></div></div>`;
+}
+
+(async()=>{
+  const op=await login('operator','operator123'); const opS=await mystats(op.token);
+  document.getElementById('op').innerHTML = statsRow(opS)
+    + `<div class="card"><div class="card-head"><h3>🕐 Smena holati</h3></div><div class="card-body">${op.user.shift && op.user.shift.open ? '<span class="badge green">Ochiq</span> '+esc(op.user.shift.code) : '<span class="badge gray">Yopiq</span>'}</div></div>`
+    + chart(opS) + recentTbl(opS);
+
+  const co=await login('kuryer1','kuryer123'); const coS=await mystats(co.token);
+  const list=coS.today_list||[];
+  document.getElementById('co').innerHTML = statsRow(coS)
+    + `<div class="card"><div class="card-head"><h3>🚴 Yetkazish kerak (${list.length})</h3></div><div class="card-body p0"><table><thead><tr><th>Kod</th><th>Kimga</th><th>Holat</th></tr></thead><tbody>${list.slice(0,5).map(o=>`<tr><td class="mono">${esc(o.code)}</td><td>${esc(o.receiver_name)}</td><td>${badgeFor(o.status)}</td></tr>`).join('')}</tbody></table></div></div>`
+    + chart(coS);
+
+  const ca=await login('kassir','kassir123'); const caS=await mystats(ca.token);
+  document.getElementById('ca').innerHTML = statsRow(caS)
+    + `<div class="stats-row" style="grid-template-columns:repeat(2,1fr)">
+         <div class="stat r"><div class="stat-top"><div class="stat-ic">💰</div></div><div class="val">${fmt(caS.cod_pending_sum)}</div><div class="lbl">Kutilayotgan COD</div></div>
+         <div class="stat y"><div class="stat-top"><div class="stat-ic">📦</div></div><div class="val">${caS.cod_pending_count}</div><div class="lbl">COD buyurtma</div></div>
+       </div>`
+    + chart(caS) + recentTbl(caS);
+})();
+</script>
+</body>
+</html>

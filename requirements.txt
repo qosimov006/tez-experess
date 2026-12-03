@@ -1,0 +1,4 @@
+# Lokal rejim uchun hech narsa kerak emas (Python standart kutubxonasi yetadi)
+# Bulut rejimi uchun:
+psycopg2-binary>=2.9,<3     # PostgreSQL (RDS)
+boto3>=1.34                 # S3, CloudWatch, Secrets Manager
