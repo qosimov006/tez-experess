@@ -111,10 +111,12 @@ def resolve_range(q):
     return period, d1, d2
 
 
+# Dashboard uchun buyurtmalar: admin/menejer hammasini, qolganlar faqat o'ziga ko'rinadiganini oladi.
 def dashboard_orders(db, u):
     return db["orders"] if u["role"] in ("admin", "manager") else [o for o in db["orders"] if visible(u, o)]
 
 
+# Buyurtma yaratilgan sana [d1, d2] oralig'iga tushadimi (sanalar date obyektlari).
 def in_range(o, d1, d2):
     return d1.isoformat() <= o["created"][:10] <= d2.isoformat()
 
@@ -160,9 +162,11 @@ def dashboard_data(db, u, q):
     p2 = d1 - timedelta(days=1)
     p1 = p2 - timedelta(days=span - 1)
 
+    # Buyurtma [a, b] sanalar oralig'idami (taqqoslash uchun ichki yordamchi).
     def within(o, a, b):
         return a.isoformat() <= o["created"][:10] <= b.isoformat()
 
+    # Ro'yxat bo'yicha xulosa: jami soni, har bir holat soni, tushum (yetkazilganlar) va umumiy summa (bekor qilinmaganlar).
     def summary(lst):
         st = {s: 0 for s in STATUSES}
         for o in lst:
@@ -214,6 +218,7 @@ def dashboard_data(db, u, q):
                         "created_by": o.get("created_by", "")} for o in recent]}
 
 
+# COD (naloplatejniy) holati: '' (COD yo'q), 'waiting' (kutilmoqda), 'collected' (mijozdan olindi), 'paid' (yuboruvchiga to'landi).
 def cod_state(o):
     if not o.get("cod"):
         return ""
@@ -283,10 +288,12 @@ def parcel_location(db, o):
     return "Bekor qilingan%s" % (": " + o["cancel_reason"] if o.get("cancel_reason") else "")
 
 
+# Mashinani ro'yxatda ko'rsatish uchun matn: 'Nomi · Davlat raqami'.
 def vehicle_label(v):
     return "%s · %s" % (v["name"], v["plate"])
 
 
+# Har bir viloyat uchun boshlang'ich narx: shahar narxi + masofa (km) × 1 km narxi, 1000 ga yaxlitlangan.
 def default_region_prices():
     return {r: {"km": km, "price": int(math.ceil((CITY_PRICE + km * DEFAULT_TARIFF["per_km"]) / 1000.0) * 1000)}
             for r, km in REGION_KM.items()}
@@ -399,25 +406,30 @@ def now():
     return datetime.now().strftime("%Y-%m-%d %H:%M")
 
 
+# Eski usul (PBKDF2) bilan parol xeshi — eski foydalanuvchilarni tekshirish uchun qoldirilgan.
 def hash_pw(pw, salt):
     return hashlib.pbkdf2_hmac("sha256", pw.encode(), salt.encode(), 60000).hex()
 
 
+# Yangi usul (scrypt) bilan parol xeshi; natija 's1$' bilan boshlanadi.
 def scrypt_pw(pw, salt):
     return "s1$" + hashlib.scrypt(pw.encode(), salt=salt.encode(), n=2 ** 14, r=8, p=1, dklen=32).hex()
 
 
+# Kiritilgan parol to'g'rimi — xesh turiga qarab tekshiradi (vaqtga chidamli taqqoslash).
 def check_pw(u, pw):
     stored = u["password"]
     calc = scrypt_pw(pw, u["salt"]) if stored.startswith("s1$") else hash_pw(pw, u["salt"])
     return hmac.compare_digest(calc, stored)
 
 
+# Foydalanuvchiga yangi parol o'rnatadi (yangi tuz + scrypt).
 def set_pw(u, pw):
     u["salt"] = secrets.token_hex(8)
     u["password"] = scrypt_pw(pw, u["salt"])
 
 
+# Yangi foydalanuvchi yozuvini yaratadi (parol xeshlangan holda).
 def make_user(uid, username, password, role, name, phone="", temp_password=None):
     salt = secrets.token_hex(8)
     return {"id": uid, "username": username, "salt": salt, "password": scrypt_pw(password, salt),
@@ -425,6 +437,7 @@ def make_user(uid, username, password, role, name, phone="", temp_password=None)
             "branch": "", "branches": [], "temp_password": temp_password or ""}
 
 
+# Telefonni '+998XXXXXXXXX' ko'rinishiga keltiradi; noto'g'ri bo'lsa None qaytaradi.
 def norm_phone(v):
     digits = re.sub(r"\D", "", str(v or ""))
     if len(digits) == 9:
@@ -449,10 +462,12 @@ AUDIT_GROUPS = [
 QUICK_LOGIN_DENY = ("admin", "customer")
 
 
+# Audit amalining guruhini aniqlaydi (Kirish, Buyurtma, Kassa va h.k.) — filtr uchun.
 def audit_group(action):
     return next((g for g, keys in AUDIT_GROUPS if any(action.startswith(k) for k in keys)), "Boshqa")
 
 
+# Audit jurnaliga yozuv qo'shadi: kim, qachon, qanday amal, qaysi IP dan.
 def audit(db, u, action, detail="", ip=""):
     log = db.setdefault("audit", [])
     log.append({"time": now(), "user": (u or {}).get("username", "-"), "role": (u or {}).get("role", "-"),
@@ -460,6 +475,7 @@ def audit(db, u, action, detail="", ip=""):
     del log[:-1000]
 
 
+# Matnni tozalaydi (ortiqcha bo'shliqlar) va majburiy maydon bo'sh bo'lsa xato beradi.
 def clean_text(v, field, required=True):
     v = re.sub(r"\s+", " ", str(v or "")).strip()
     if required and not v:
@@ -469,6 +485,7 @@ def clean_text(v, field, required=True):
     return v
 
 
+# Pul summasini butun so'mga yaxlitlaydi.
 def money_int(v):
     return int(round(v))
 
@@ -488,6 +505,7 @@ def search_orders(orders, text):
         return orders
     digits = re.sub(r"\D", "", s) if re.fullmatch(r"[\d\s+()-]+", s) else ""
 
+    # Bitta buyurtma qidiruv so'ziga mos keladimi (matn maydonlari yoki raqamlar bo'yicha).
     def hit(o):
         if any(s in fold_text(o.get(k)) for k in ORDER_SEARCH_KEYS):
             return True
@@ -496,15 +514,18 @@ def search_orders(orders, text):
     return [o for o in orders if hit(o)]
 
 
+# '6001 - ANDIJON' kabi matndan filial kodini ('6001') ajratib oladi.
 def branch_code_of(text):
     m = re.match(r"\s*(\d+)", str(text or ""))
     return m.group(1) if m else ""
 
 
+# Filialni kodi bo'yicha topadi (topilmasa None).
 def find_branch(db, code):
     return next((b for b in db["dict"].get("branches", []) if b["code"] == code), None) if code else None
 
 
+# Foydalanuvchi ishlayotgan ofis (filial) ma'lumotlari — Yangi qabul sahifasi uchun.
 def office_of(db, u):
     b = find_branch(db, u.get("branch"))
     if not b:
@@ -513,10 +534,12 @@ def office_of(db, u):
             "district": b.get("district", ""), "address": b.get("address", "")}
 
 
+# Foydalanuvchining hozir ochiq turgan smenasi (bo'lmasa None).
 def open_shift(db, u):
     return next((x for x in reversed(db.get("shifts", [])) if x.get("user_id") == u["id"] and x.get("status") == "Ochiq"), None)
 
 
+# Smena holati frontend uchun: ochiqmi, kechadan qolganmi (stale), kodi va boshlanish vaqti.
 def shift_state(db, u):
     sh = open_shift(db, u)
     return {"open": bool(sh), "stale": bool(sh and sh["start"][:10] != now()[:10]),
@@ -529,6 +552,7 @@ def operator_debt(db, uid):
                          if d["user_id"] == uid and d["status"] == "Ochiq"))
 
 
+# Shu foydalanuvchi berilgan qarz yozuvini ko'ra oladimi (rol va filialga qarab).
 def debt_visible(db, u, branch, user_id):
     if u["role"] in ("admin", "cashier"):
         return True
@@ -549,6 +573,7 @@ def manager_branches(u):
     return [b for b in bs if b]
 
 
+# Shu foydalanuvchi berilgan buyurtmani ko'ra oladimi (rol, filial, kuryer, mijoz bo'yicha).
 def visible(u, o):
     if u["role"] in ("admin", "cashier"):
         return True
@@ -570,6 +595,7 @@ def visible(u, o):
             or branch_code_of(o.get("receiver_branch")) == b)
 
 
+# Foydalanuvchi ma'lumotlarining frontendga beriladigan xavfsiz qismi (parolsiz).
 def public_user(u):
     d = {k: u.get(k) for k in ("id", "username", "role", "name", "phone", "active", "created", "branch")}
     d["branches"] = u.get("branches") or []
@@ -601,6 +627,7 @@ def packaging_price(db, package):
     return 0
 
 
+# Narx hisoblash: viloyat narxi + og'irlik/hajm + yuk turi foizi + qadoq + eshikkacha + qo'shimcha xizmat + QQS.
 def compute_quote(db, weight, length=0, width=0, height=0, door=False, extra=0,
                   region="", category="", package=""):
     t = db["settings"]
@@ -624,6 +651,7 @@ def compute_quote(db, weight, length=0, width=0, height=0, door=False, extra=0,
             "extra_service": extra, "price_net": net, "vat_amount": vat, "price": net + vat}
 
 
+# Yangi buyurtma ma'lumotlarini tekshiradi va tozalaydi; xato bo'lsa ValueError beradi.
 def validate_order(d, db=None):
     c = {}
     for f in ("sender_name", "receiver_name", "product"):
@@ -697,6 +725,7 @@ def validate_order(d, db=None):
     return c
 
 
+# Mijozni telefon bo'yicha qo'shadi yoki yangilaydi (ism, manzil, buyurtmalar soni).
 def upsert_customer(db, name, phone, address=None):
     c = db["customers"].setdefault(phone, {"phone": phone, "name": name, "address": "",
                                             "orders": 0, "created": now(), "balance": 0, "ledger": []})
@@ -707,11 +736,13 @@ def upsert_customer(db, name, phone, address=None):
     c["last"] = now()
 
 
+# Yo'l varaqasi (shtrix-kod) raqami: filial kodi (4 xona) + buyurtma ID (8 xona).
 def waybill_number(o):
     m = re.match(r"\s*(\d+)", str(o.get("sender_branch") or ""))
     return (m.group(1)[:4].zfill(4) if m else "0000") + "%08d" % o["id"]
 
 
+# Buyurtmani frontendga yuborish ko'rinishi: maxfiy olish kodi olib tashlanadi, kuryer ismi va shtrix-kod qo'shiladi.
 def order_view(o, db):
     d = dict(o)
     d.pop("pickup_code", None)
@@ -722,6 +753,7 @@ def order_view(o, db):
     return d
 
 
+# Baza bo'sh bo'lsa boshlang'ich ma'lumotlar: admin, demo foydalanuvchilar, sozlamalar.
 def seed_db():
     demo = STORE.kind == "json" or os.environ.get("BTS_SEED_DEMO") == "1"
     pw = CFG.admin_password()
@@ -745,6 +777,7 @@ def seed_db():
             "next_user": nxt, "next_order": 1}
 
 
+# Bazani yuklaydi va yangi qo'shilgan maydonlar uchun standart qiymatlarni to'ldiradi.
 def load_db():
     db = STORE.load()
     if db is None:
@@ -767,10 +800,12 @@ def load_db():
     return db
 
 
+# Bazani saqlaydi (JSON fayl yoki Postgres — sozlamaga qarab).
 def save_db(db):
     STORE.save(db)
 
 
+# Bazaning zaxira nusxasini oladi.
 def backup_db():
     STORE.backup()
 
@@ -783,11 +818,13 @@ backup_db()
 class Handler(BaseHTTPRequestHandler):
     server_version = "TezExpress/3.0"
 
+    # Standart konsol logini o'chiradi (o'rniga log_request JSON log yozadi).
     def log_message(self, *a):
         pass
 
     _t0 = None
 
+    # Har bir so'rovni JSON ko'rinishida loglaydi (yo'l, kod, davomiylik) va metrikalarni oshiradi.
     def log_request(self, code="-", size="-"):
         p = urlparse(self.path).path
         try:
@@ -799,6 +836,7 @@ class Handler(BaseHTTPRequestHandler):
             if code >= 500:
                 METRICS.inc("Errors5xx")
 
+    # Mijozning IP manzili (nginx orqasida bo'lsa X-Forwarded-For dan).
     def ip(self):
         if CFG.trust_proxy:
             xf = self.headers.get("X-Forwarded-For", "")
@@ -806,6 +844,7 @@ class Handler(BaseHTTPRequestHandler):
                 return xf.split(",")[-1].strip()
         return self.client_address[0]
 
+    # JSON javob yuboradi.
     def send_json(self, code, obj):
         body = json.dumps(obj, ensure_ascii=False).encode()
         self.send_response(code)
@@ -815,6 +854,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    # CSV fayl (Excel uchun) yuklab olish javobini yuboradi.
     def send_csv(self, header, rows, fname):
         buf = io.StringIO()
         w = csv.writer(buf, quoting=csv.QUOTE_ALL)
@@ -828,9 +868,11 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    # Xato javobi: {"error": "..."}.
     def err(self, code, msg):
         self.send_json(code, {"error": msg})
 
+    # So'rov tanasini (JSON) o'qiydi; hajm chegarasi bor, natija keshlanadi.
     def body(self, limit=1_000_000):
         if hasattr(self, "_body_cache"):
             return self._body_cache
@@ -846,10 +888,12 @@ class Handler(BaseHTTPRequestHandler):
             self._body_cache = {}
             return self._body_cache
 
+    # Authorization sarlavhasidagi 'Bearer ...' tokenni oladi.
     def token(self):
         a = self.headers.get("Authorization", "")
         return a[7:] if a.startswith("Bearer ") else ""
 
+    # Token bo'yicha tizimga kirgan foydalanuvchini topadi (sessiya muddati tekshiriladi).
     def user(self):
         s = SESSIONS.get(self.token())
         if not s:
@@ -860,6 +904,7 @@ class Handler(BaseHTTPRequestHandler):
         u = next((x for x in DB["users"] if x["id"] == s["uid"]), None)
         return u if u and u.get("active", True) else None
 
+    # Ruxsat tekshiruvi: foydalanuvchi kirmagan yoki roli mos kelmasa xato qaytaradi, aks holda foydalanuvchini beradi.
     def need(self, *roles):
         u = self.user()
         if not u:
@@ -870,6 +915,7 @@ class Handler(BaseHTTPRequestHandler):
             return None
         return u
 
+    # GET so'rovlar: /api/... bo'lsa API ga, aks holda statik fayl (index.html, app.js ...).
     def do_GET(self):
         self._t0 = time.time()
         p = urlparse(self.path)
@@ -892,10 +938,14 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    # POST so'rovlarni API ga yo'naltiradi.
     def do_POST(self): self._t0 = time.time(); self.api("POST", urlparse(self.path))
+    # PUT so'rovlarni API ga yo'naltiradi.
     def do_PUT(self): self._t0 = time.time(); self.api("PUT", urlparse(self.path))
+    # DELETE so'rovlarni API ga yo'naltiradi.
     def do_DELETE(self): self._t0 = time.time(); self.api("DELETE", urlparse(self.path))
 
+    # API so'rovini bitta qulf (LOCK) ostida bajaradi va xatolarni JSON javobga aylantiradi.
     def api(self, method, p):
         with LOCK:
             try:
@@ -911,6 +961,7 @@ class Handler(BaseHTTPRequestHandler):
                 except (BrokenPipeError, ConnectionResetError):
                     pass
 
+    # Barcha API marshrutlari shu yerda: yo'l va metodga qarab tegishli bo'limga o'tadi.
     def route(self, method, path, q):
         db = DB
 
@@ -1680,6 +1731,7 @@ class Handler(BaseHTTPRequestHandler):
             if len(digits) < 9:
                 return self.err(400, "To'liq telefon raqamini kiriting")
 
+            # Telefon raqami qidirilayotgan raqam bilan tugaydimi (oxirgi raqamlar bo'yicha).
             def match(p):
                 return re.sub(r"\D", "", str(p or "")).endswith(digits)
             items = []
@@ -1715,6 +1767,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             names = {b["code"]: b["name"] for b in db["dict"]["branches"]}
 
+            # Smena yozuvining frontendga beriladigan qismi.
             def sh_view(s):
                 return {k: s.get(k) for k in ("id", "code", "user", "user_id", "branch", "start", "end", "orders",
                                               "cash_expected", "cash", "handover", "received", "received_at",

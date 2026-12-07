@@ -89,6 +89,7 @@ PAGES.users = async () => {
   </div>`;
 };
 
+// Foydalanuvchi qo'shish / tahrirlash oynasi (rol, filial(lar), parol).
 async function editUser(id) {
   const u = id ? state.users.find(x => x.id === id) : null;
   if (!state.dict) state.dict = await api('/dict');
@@ -150,6 +151,7 @@ async function editUser(id) {
 
 const NO_BRANCH_ROLES = ['admin', 'cashier', 'taminot', 'customer'];
 
+// Rolga qarab filial maydonini ko'rsatadi: menejerga bir nechta filial, operatorga bitta, admin/kassirga yo'q.
 function toggleBranches() {
   const r = document.getElementById('u-role').value;
   document.getElementById('single-branch-row').style.display = r === 'manager' || NO_BRANCH_ROLES.includes(r) ? 'none' : '';
@@ -157,6 +159,7 @@ function toggleBranches() {
 }
 window.toggleBranches = toggleBranches;
 
+// Foydalanuvchini saqlaydi (yangi bo'lsa yaratadi).
 async function saveUser(id) {
   const role = document.getElementById('u-role').value;
   const body = {
@@ -239,6 +242,7 @@ PAGES.vehicles = async () => {
   </div>`;
 };
 
+// Mashina qo'shish / tahrirlash oynasi.
 async function editVehicle(id) {
   const v = id ? state.vehicles.find(x => x.id === id) : null;
   if (!state.dict) state.dict = await api('/dict');
@@ -259,6 +263,7 @@ async function editVehicle(id) {
   `);
 }
 
+// Mashinani saqlaydi.
 async function saveVehicle(id) {
   const body = {
     name: document.getElementById('v-name').value,
@@ -280,6 +285,7 @@ async function saveVehicle(id) {
 window.editVehicle = editVehicle;
 window.saveVehicle = saveVehicle;
 
+// Filial kartochkasi bosilganda batafsil ma'lumot: manzil, ish vaqti, telefon.
 function showBranch(code) {
   const b = state.dict.branches.find(x => x.code === code);
   if (!b) return;
@@ -352,6 +358,7 @@ PAGES.tariff = async () => {
   </div>`;
 };
 
+// Viloyat narxlarini masofaga qarab qayta hisoblaydi: shahar narxi + km × 1 km narxi.
 function tariffByKm() {
   const city = parseFloat(document.getElementById('t-city').value) || 0;
   const perKm = parseFloat(document.getElementById('t-per_km').value) || 0;
@@ -362,6 +369,7 @@ function tariffByKm() {
   toast("Narxlar km bo'yicha hisoblandi. Saqlashni unutmang", 'success');
 }
 
+// Tarif sozlamalari va viloyat narxlarini saqlaydi.
 async function saveTariff() {
   const body = {};
   ['base','per_kg','free_kg','round_to','door_fee','vat','vol_divisor','courier_fee','per_km'].forEach(k => {
@@ -583,6 +591,7 @@ PAGES.shift = async (u) => {
     ${history}`;
 };
 
+// Tanlangan filialda smenani ochadi.
 async function openShift() {
   const branch = document.getElementById('sh-branch').value;
   if (!branch) return toast('Filialni tanlang', 'error');
@@ -594,6 +603,7 @@ async function openShift() {
   } catch (e) { toast(e.message, 'error'); }
 }
 
+// Smenani yopishdan oldin hisobotni (kassadagi kutilgan summa) ko'rsatadi.
 async function closeShift() {
   // Avval hisobotni olamiz
   let r;
@@ -646,6 +656,7 @@ async function closeShift() {
   `);
 }
 
+// Smenani yopadi: kassadagi haqiqiy summa kiritiladi va kassirga topshiriladi.
 async function doCloseShift(expected) {
   const cash = parseFloat(document.getElementById('sh-cash').value) || 0;
   const note = document.getElementById('sh-note').value.trim();
@@ -696,6 +707,7 @@ const AUDIT_GROUP_STYLE = {
 };
 const auditIc = g => `<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${(AUDIT_GROUP_STYLE[g] || AUDIT_GROUP_STYLE.Boshqa).i}</svg>`;
 
+// Audit sahifasi: kim qachon nima qilgani, guruh, sana va qidiruv bo'yicha filtr.
 PAGES.audit = async () => {
   state.auditItems = await api('/audit');
   state.auditFilter = state.auditFilter || { group: '', hideLogin: true, role: '', from: '', to: '' };
@@ -727,6 +739,7 @@ PAGES.audit = async () => {
 };
 PAGE_HOOKS.audit = () => renderAuditList();
 
+// Audit yozuvlarini joriy filtr bo'yicha saralaydi (ignoreGroup — guruh sonlarini hisoblash uchun).
 function auditFiltered(ignoreGroup) {
   const f = state.auditFilter;
   const q = lsFold((document.getElementById('au-q')?.value || '').trim());
@@ -739,6 +752,7 @@ function auditFiltered(ignoreGroup) {
     (!q || lsFold(`${a.name} ${a.user} ${a.role_label} ${a.action} ${a.detail}`).includes(q)));
 }
 
+// Filtrlangan audit ro'yxatini kunlar bo'yicha guruhlab chizadi.
 function renderAuditList() {
   const f = state.auditFilter;
   const base = auditFiltered(true);
@@ -775,6 +789,7 @@ function renderAuditList() {
   document.getElementById('au-list').innerHTML = html || '<div class="empty">Bu filtr bo\'yicha yozuv yo\'q</div>';
 }
 
+// Filtrlangan audit yozuvlarini CSV ga yuklab oladi.
 function downloadAudit() {
   const cell = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
   const rows = [['Sana', 'Vaqt', 'Ism', 'Login', 'Rol', 'Guruh', 'Harakat', 'Tafsilot', 'IP']]
@@ -809,6 +824,7 @@ const FEED_KIND = {
 };
 const FEED_GROUPS = ["Jo'natmalar", 'Qadoqlash', 'Smena'];
 
+// Lenta sahifasi: tizimdagi so'nggi voqealar (buyurtma, smena, kassa, qarz); bosilsa tegishli joy ochiladi.
 PAGES.feed = async () => {
   state.feedItems = await api('/feed');
   state.feedFilter = state.feedFilter || { group: '', from: '', to: '' };
@@ -833,6 +849,7 @@ PAGES.feed = async () => {
 };
 PAGE_HOOKS.feed = () => renderFeedList();
 
+// Lenta ro'yxatini filtr bo'yicha kunlarga ajratib chizadi.
 function renderFeedList() {
   const f = state.feedFilter;
   const q = lsFold((document.getElementById('fd-q')?.value || '').trim());
@@ -914,6 +931,7 @@ PAGES.settings = async (u) => {
   `;
 };
 
+// Admin: login sahifasidagi parolsiz tezkor kirishni yoqadi/o'chiradi.
 async function setQuickLogin(enabled) {
   try {
     await api('/settings/quick-login', { method: 'PUT', body: JSON.stringify({ enabled }) });
@@ -923,6 +941,7 @@ async function setQuickLogin(enabled) {
 }
 window.setQuickLogin = setQuickLogin;
 
+// O'z parolini almashtirish.
 async function changePassword() {
   const oldPw = document.getElementById('old-pw').value;
   const newPw = document.getElementById('new-pw').value;
@@ -985,6 +1004,7 @@ const COD_STATE = {
   paid: ["To'langan", 'green'],
 };
 
+// Kassa sahifasi: to'lov turlari, COD holatlari, kunlik kassa va yuboruvchilarga to'lanadigan COD lar.
 PAGES.cod = async () => {
   const per = state.cashPeriod || '30';
   const d = await api('/cashier?period=' + per);
@@ -1059,6 +1079,7 @@ PAGE_HOOKS.cod = () => {
   if (chip) lsChip(chip);
 };
 
+// COD summasi yuboruvchiga to'landi deb belgilaydi.
 async function payoutCOD(id, code, sum) {
   if (!confirm(`${code}: ${fmt(sum)} so'm yuboruvchiga to'landimi?`)) return;
   try {
@@ -1153,6 +1174,7 @@ PAGE_HOOKS.handover = () => {
   if (chip) lsChip(chip);
 };
 
+// Kassir operatordan smena pulini qabul qiladi; kam kelsa operatorga qarz yoziladi.
 async function acceptHandover(id, user, expected) {
   const received = parseFloat(document.getElementById('ho-' + id).value);
   if (isNaN(received) || received < 0) return toast('Kelgan summani kiriting', 'error');
@@ -1168,6 +1190,7 @@ async function acceptHandover(id, user, expected) {
   } catch (e) { toast(e.message, 'error'); }
 }
 
+// Operator qarzini to'langan deb belgilaydi (to'liq to'lansa yangi buyurtma yozish ochiladi).
 async function payDebt(id, user) {
   const amount = parseFloat(document.getElementById('db-' + id).value);
   if (!(amount > 0)) return toast('Summani kiriting', 'error');
@@ -1199,6 +1222,7 @@ PAGE_HOOKS.parcels = () => {
   if (state.parcelPhone) findParcels(); else i.focus();
 };
 
+// Mijoz pochtasi kartochkasi: jo'natma qayerda va qaysi ofisdan olish mumkin (manzil, ish vaqti).
 function parcelCard(p) {
   const o = p.office;
   const sched = o && (o.schedule || []).map(s => `<div class="br-row"><span>${esc(s.days)}</span><b class="${s.hours === 'Dam olish' ? 'br-off' : ''}">${esc(s.hours)}</b></div>`).join('');
@@ -1227,6 +1251,7 @@ function parcelCard(p) {
     </div>`;
 }
 
+// Mijoz telefoni bo'yicha uning barcha jo'natmalarini topadi.
 async function findParcels() {
   const phone = document.getElementById('pc-phone').value;
   const out = document.getElementById('pc-result');
@@ -1277,6 +1302,7 @@ PAGES.track = async () => `
   </div>
 `;
 
+// Kod bo'yicha jo'natmani kuzatish.
 async function trackOrder() {
   const id = document.getElementById('track-id').value.trim();
   if (!id) return toast('Kod kiriting', 'error');
@@ -1298,7 +1324,9 @@ async function trackOrder() {
   }
 }
 
+// Mijoz uchun 'Mening jo'natmalarim' — jo'natmalar sahifasining o'zi.
 PAGES['my-orders'] = PAGES.orders;
+// Mijoz uchun 'Jo'natish' — Yangi qabul sahifasining o'zi.
 PAGES.send = PAGES['new-order'];
 PAGE_HOOKS.send = PAGE_HOOKS['new-order'];
 
@@ -1405,6 +1433,7 @@ PAGES.supply = async (u) => {
 
 const SUPPLY_STATUSES = ['Yuborildi', 'Qabul qilindi', "Yo'lda", 'Yetkazildi', 'Bekor qilindi'];
 
+// Ta'minot so'rovi holati uchun rangli belgi.
 function supplyBadge(status) {
   const m = {
     "Yuborildi": "blue",
@@ -1416,6 +1445,7 @@ function supplyBadge(status) {
   return `<span class="badge ${m[status] || 'gray'}">${esc(status)}</span>`;
 }
 
+// Ta'minot katalogida mahsulot sonini +/- qiladi.
 function supplyQty(key, delta) {
   const inp = document.getElementById('sq-' + key);
   if (!inp) return;
@@ -1423,12 +1453,14 @@ function supplyQty(key, delta) {
   inp.value = v;
 }
 
+// Ta'minot savatini tozalaydi.
 function supplyClearAll() {
   document.querySelectorAll('[id^="sq-"]').forEach(i => i.value = 0);
   const n = document.getElementById('supply-note');
   if (n) n.value = '';
 }
 
+// Tanlangan mahsulotlar bilan ta'minot so'rovini yuboradi.
 async function submitSupply() {
   const items = [];
   document.querySelectorAll('[id^="sq-"]').forEach(i => {
@@ -1447,6 +1479,7 @@ async function submitSupply() {
   } catch (e) { toast(e.message, 'error'); }
 }
 
+// Ta'minot so'rovi tafsilotlari oynasi (ruxsatga qarab tasdiqlash/rad etish).
 async function viewSupply(id) {
   try {
     const r = await api('/supply/requests/' + id);
@@ -1511,6 +1544,7 @@ async function viewSupply(id) {
   } catch (e) { toast(e.message, 'error'); }
 }
 
+// Ta'minot so'rovi holatini o'zgartiradi.
 async function supplyStatus(id, status) {
   const reason = (document.getElementById('supply-reason') || {}).value || '';
   try {
@@ -1521,6 +1555,7 @@ async function supplyStatus(id, status) {
   } catch (e) { toast(e.message, 'error'); }
 }
 
+// Ta'minot so'rovini tasdiqlaydi (har bir mahsulot uchun beriladigan soni bilan).
 async function supplyApprove(id, nItems) {
   const approved = {};
   for (let i = 0; i < nItems; i++) {
@@ -1543,6 +1578,7 @@ async function supplyApprove(id, nItems) {
 // TA'MINOTCHI SAHIFALARI
 // ============================================
 
+// Ta'minotchi uchun kelgan so'rovlar sahifasi.
 PAGES['supply-inbox'] = async () => {
   const list = await api('/supply/requests');
   const pending = list.filter(r => !['Yetkazildi', 'Bekor qilindi'].includes(r.status));
@@ -1583,6 +1619,7 @@ PAGES['supply-inbox'] = async () => {
   `;
 };
 
+// Ta'minot katalogi: mahsulotlarni tanlab so'rov yuborish.
 PAGES['supply-catalog'] = async () => {
   const c = await api('/supply/catalog');
   const groups = c.catalog.map(g => `
@@ -1682,6 +1719,7 @@ PAGES['supply-view'] = async () => {
   `;
 };
 
+// Yakunlangan ta'minot so'rovlari tarixi.
 PAGES['supply-history'] = async () => {
   const list = await api('/supply/requests');
   const done = list.filter(r => ['Yetkazildi', 'Bekor qilindi'].includes(r.status));

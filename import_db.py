@@ -12,6 +12,7 @@ import cloud
 import storage
 
 
+# db.json ni o'qib sozlangan bazaga yozadi; --force bo'lmasa bo'sh bo'lmagan bazaga tegmaydi.
 def main(argv):
     force = "--force" in argv
     args = [a for a in argv if not a.startswith("--")]

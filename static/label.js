@@ -22,6 +22,7 @@ const C128_PATTERNS = [
   "11110101110","11010000100","11010010000","11010011100","1100011101011",
 ];
 
+// Matnni Code128-B shtrix-kod belgilariga aylantiradi (nazorat raqami bilan).
 function code128B(text) {
   const START_B = 104, STOP = 106;
   const codes = [START_B];
@@ -36,6 +37,7 @@ function code128B(text) {
   return codes;
 }
 
+// Shtrix-kodni SVG rasm sifatida chizadi (kerak bo'lsa vertikal).
 function renderCode128SVG(text, width = 500, height = 90, vertical = false) {
   const codes = code128B(text);
   const bits = codes.map(c => C128_PATTERNS[c] || "").join("");
@@ -50,6 +52,7 @@ function renderCode128SVG(text, width = 500, height = 90, vertical = false) {
   return `<svg width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}">${rects}${label}</svg>`;
 }
 
+// Shtrix-kod raqamini o'qish oson bo'lishi uchun 3 tadan ajratadi.
 function formatBarcode(s) {
   // "018016023235" -> "018 016 023 235"
   return s.replace(/(\d{3})(?=\d)/g, '$1 ');
@@ -197,10 +200,12 @@ function renderWaybill(o, opts = {}) {
   return html;
 }
 
+// HTML uchun matnni xavfsiz qiladi.
 function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+// Sonni '1 234 567' ko'rinishida yozadi.
 function fmtNum(n) {
   return Number(n || 0).toLocaleString('ru-RU').replace(/,/g, ' ');
 }

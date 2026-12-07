@@ -26,6 +26,7 @@ LAST = ["Karimov", "Rahimov", "Toshev", "Yusupov", "Aliyev", "Nazarov", "Islomov
         "Ergashev", "Saidov", "Xolmatov", "Abdullayev", "Mirzayev", "Sobirov", "Tursunov"]
 
 
+# Tasodifiy o'zbekcha ism-familiya.
 def person(rng):
     if rng.random() < 0.5:
         return "%s %s" % (rng.choice(MALE), rng.choice(LAST))
@@ -34,10 +35,12 @@ STREETS = ["Amir Temur", "Mustaqillik", "Navoiy", "Bobur", "Istiqlol", "Do'stlik
 CANCEL = ["Qabul qiluvchi rad etdi", "Manzil noto'g'ri", "Yuboruvchi bekor qildi"]
 
 
+# Sanani bazadagi formatga keltiradi.
 def fmt(dt):
     return dt.strftime("%Y-%m-%d %H:%M")
 
 
+# Demo buyurtma narxini tarif bo'yicha hisoblaydi (server.compute_quote ning soddalashgan nusxasi).
 def quote(db, region, weight, category, package):
     t = db["settings"]
     reg = t.get("region_prices", {}).get(region)
@@ -53,6 +56,7 @@ def quote(db, region, weight, category, package):
     return net + int(math.floor(net * t["vat"] / 100 + 0.5))
 
 
+# Bitta tasodifiy demo buyurtma yaratadi (yuboruvchi, oluvchi, holat, kuryer, narx).
 def make_order(db, rng, oid, created, now, op=None, branch=None):
     ops = [u for u in db["users"] if u["role"] == "operator" and u.get("active", True)]
     couriers = [u for u in db["users"] if u["role"] == "courier" and u.get("active", True)]
@@ -162,6 +166,7 @@ def seed_handovers(db, now):
     rng = random.Random("handovers")
     nid = [max([s["id"] for s in shifts] or [0])]
 
+    # Operatorga bitta yopilgan smena qo'shadi (kassa topshirig'i bilan).
     def add_shift(op, day, expected, handover, received=None, recv_at=None):
         nid[0] += 1
         start = datetime.combine(day, datetime.min.time()) + timedelta(hours=9, minutes=rng.randint(0, 30))
@@ -213,6 +218,7 @@ def seed_operator_shifts(db, now, min_closed=5, days=10):
     branch_codes = [b["code"] for b in db["dict"]["branches"]]
     added_orders = 0
 
+    # Smena vaqtiga to'g'ri keladigan n ta buyurtma qo'shadi.
     def add_orders(op, branch, start, end, rng, n):
         nonlocal added_orders
         made = []
@@ -275,6 +281,7 @@ def seed_operator_shifts(db, now, min_closed=5, days=10):
     return added_orders
 
 
+# Demo ma'lumotlarni qo'shadi: kunlik buyurtmalar, operator smenalari, COD, kassa topshiriqlari.
 def main(argv):
     days = int(argv[0]) if argv else 120
     cfg = cloud.Config()

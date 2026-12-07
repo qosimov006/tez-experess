@@ -24,6 +24,7 @@ async function api(path, opts = {}) {
   return data;
 }
 
+// Ekranning burchagida qisqa xabar ko'rsatadi (kind: 'success' yoki 'error'), bir necha soniyadan keyin yo'qoladi.
 function toast(msg, kind = '') {
   let box = document.getElementById('toast-box');
   if (!box) {
@@ -45,6 +46,7 @@ function fmt(n) {
   const [i, f] = Math.abs(v).toFixed(Number.isInteger(v) ? 0 : 2).split('.');
   return (v < 0 ? '−' : '') + i.replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + (f && +f ? ',' + f.replace(/0$/, '') : '');
 }
+// HTML ga qo'yiladigan matnni xavfsiz qiladi (< > & " ' belgilarini almashtiradi) — XSS dan himoya.
 function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
@@ -74,11 +76,13 @@ document.addEventListener('focusout', e => {
 
 // ------ Yorug' / qorong'i rejim (tanlov shu brauzerda eslab qolinadi) ------
 function isDark() { return document.documentElement.dataset.theme === 'dark'; }
+// Mavzu tugmasidagi belgi: qora rejimda quyosh, yorug' rejimda oy.
 function themeIcon() {
   return isDark()
     ? '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>'
     : '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z"/></svg>';
 }
+// Yorug' / qora rejimni almashtiradi va tanlovni brauzerda eslab qoladi.
 function toggleTheme() {
   const t = isDark() ? 'light' : 'dark';
   document.documentElement.dataset.theme = t;
@@ -92,16 +96,19 @@ try { if (localStorage.getItem('bts_theme') === 'dark') document.documentElement
 // ------ Ro'yxatlarda qidiruv: kartadagi jadval qatorlarini (yoki .ls-row) joyida filtrlaydi ------
 const lsFold = s => String(s).toLowerCase().replace(/[‘’ʻʼ`´]/g, "'");
 
+// Ro'yxat ustidagi qidiruv maydoni (yozilganda lsFilter ishlaydi).
 function searchInput(placeholder) {
   return `<input class="ls-input" type="search" placeholder="${esc(placeholder)}" oninput="lsFilter(this)">`;
 }
 
+// Holat bo'yicha filtr tugmalari ('Hammasi' + har bir holat).
 function statusChips(statuses) {
   return `<div class="ls-bar">${['', ...statuses].map(s =>
     `<button type="button" class="ls-chip${s ? '' : ' on'}" data-st="${esc(s)}" onclick="lsChip(this)">${s ? esc(s) : 'Barchasi'}</button>`
   ).join('')}</div>`;
 }
 
+// Kartochka ichidagi ro'yxatni qidiruv so'zi va tanlangan holat bo'yicha filtrlaydi (sahifani qayta yuklamasdan).
 function lsFilter(el) {
   const card = el.closest('.card');
   const inp = card.querySelector('.ls-input');
@@ -131,6 +138,7 @@ function lsFilter(el) {
   none.style.display = rows.length && !shown ? '' : 'none';
 }
 
+// Holat tugmasi bosilganda uni faol qiladi va ro'yxatni qayta filtrlaydi.
 function lsChip(btn) {
   btn.parentNode.querySelectorAll('.ls-chip').forEach(b => b.classList.toggle('on', b === btn));
   lsFilter(btn);
@@ -292,6 +300,7 @@ const ROLE_LIST_LABEL = {
   cashier: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="2" y="7" width="20" height="11" rx="2"/><circle cx="12" cy="12.5" r="3"/></svg> Kassirlar', taminot: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg> Ta\'minotchilar',
 };
 
+// Login sahifasi uchun ro'yxatdan o'tgan xodimlar ro'yxatini (parolsiz) yuklaydi.
 async function loadDemoLogins() {
   try {
     _demoLogins = await fetch('/api/demo-logins').then(r => r.ok ? r.json() : {});
@@ -300,6 +309,7 @@ async function loadDemoLogins() {
   }
 }
 
+// Rol tugmasi bosilganda shu roldagi xodimlar ro'yxatini ochadi/yopadi.
 function toggleRoleList(role, btnEl) {
   document.querySelectorAll('.demo-btn').forEach(b => b.classList.remove('active'));
   const panel = document.getElementById('role-list-panel');
@@ -346,11 +356,13 @@ function toggleRoleList(role, btnEl) {
 }
 window.toggleRoleList = toggleRoleList;
 
+// Parolni ko'rsatish / yashirish (ko'z tugmasi).
 function togglePw() {
   const i = document.getElementById('login-p');
   i.type = i.type === 'password' ? 'text' : 'password';
 }
 
+// Ro'yxatdagi xodim bosilganda parolsiz tezkor kirish.
 async function quickLogin(username) {
   try {
     const r = await api('/quick-login', { method: 'POST', body: JSON.stringify({ username }) });
@@ -363,6 +375,7 @@ async function quickLogin(username) {
   }
 }
 window.quickLogin = quickLogin;
+// Admin tugmasi: login maydoniga 'admin' yozib, parolga fokus beradi (admin tezkor kirish ro'yxatida yo'q — faqat parol bilan).
 function adminLoginFill() {
   document.getElementById('login-u').value = 'admin';
   const p = document.getElementById('login-p');
@@ -375,10 +388,14 @@ window.adminLoginFill = adminLoginFill;
 // ------ Logout ------
 // ------ Bildirishnomalar: har 30 soniyada rolga tegishli yangi voqealar (/api/feed) ------
 const NOTIF_EVERY = 30000;
+// Shu rolda bildirishnomalar (Lenta) bormi.
 function hasNotif(u) { return !!(u && MENUS[u.role] && MENUS[u.role].some(m => m.k === 'feed')); }
+// Oxirgi ko'rilgan bildirishnoma vaqti saqlanadigan kalit (har bir foydalanuvchiga alohida).
 function notifSeenKey() { return 'bts_notif_seen_' + (state.user ? state.user.id : ''); }
+// Oxirgi marta ko'rilgan bildirishnoma vaqti.
 function notifSeen() { try { return localStorage.getItem(notifSeenKey()) || ''; } catch (e) { return ''; } }
 
+// Bildirishnomalarni tekshirishni boshlaydi (har 30 soniyada — NOTIF_EVERY).
 function startNotifications() {
   clearInterval(state.notifTimer);
   state.notif = { items: [], top: null };
@@ -387,6 +404,7 @@ function startNotifications() {
   state.notifTimer = setInterval(pollNotifications, NOTIF_EVERY);
 }
 
+// Serverdan yangi voqealarni olib, qo'ng'iroqcha belgisidagi sonni yangilaydi; ruxsat bo'lsa brauzer bildirishnomasi chiqaradi.
 async function pollNotifications() {
   if (!state.user || !document.getElementById('notif-badge')) return;
   let items;
@@ -408,6 +426,7 @@ async function pollNotifications() {
   });
 }
 
+// Qo'ng'iroqchadagi o'qilmagan bildirishnomalar soni.
 function renderNotifBadge() {
   const b = document.getElementById('notif-badge');
   if (!b) return;
@@ -417,6 +436,7 @@ function renderNotifBadge() {
   b.textContent = k > 9 ? '9+' : k;
 }
 
+// Bildirishnomalar ro'yxati paneli (yangilari ajratib ko'rsatiladi).
 function renderNotifPanel() {
   const p = document.getElementById('notif-panel');
   const seen = p.dataset.seen || '';
@@ -433,6 +453,7 @@ function renderNotifPanel() {
     }).join('') : '<div class="empty" style="padding:24px">Bildirishnoma yo\'q</div>'}</div>`;
 }
 
+// Bildirishnomalar panelini ochadi/yopadi; ochilganda hammasi 'ko'rildi' bo'ladi.
 function toggleNotif(ev) {
   ev.stopPropagation();
   const p = document.getElementById('notif-panel');
@@ -469,6 +490,7 @@ async function openFeedItem(code) {
 }
 window.openFeedItem = openFeedItem;
 
+// Brauzerdan bildirishnoma ko'rsatishga ruxsat so'raydi.
 async function askNotifPermission() {
   const r = await Notification.requestPermission();
   toast(r === 'granted' ? 'Bildirishnomalar yoqildi' : 'Ruxsat berilmadi', r === 'granted' ? 'success' : 'error');
@@ -482,6 +504,7 @@ document.addEventListener('click', e => {
 window.toggleNotif = toggleNotif;
 window.askNotifPermission = askNotifPermission;
 
+// Tizimdan chiqish: token o'chiriladi, taymerlar to'xtatiladi, login sahifasi ochiladi.
 async function logout() {
   clearInterval(state.notifTimer);
   state.notifUser = null;
@@ -637,6 +660,7 @@ function renderShell() {
   renderPage();
 }
 
+// Telefonda yon menyuni ochadi/yopadi.
 function toggleSidebar(force) {
   const sb = document.querySelector('.sidebar');
   const bg = document.querySelector('.sidebar-backdrop');
@@ -700,16 +724,19 @@ const DI = {
   phone: SVG('<path d="M4 5c0-.6.4-1 1-1h3l2 5-2 1.5a11 11 0 005 5L14.5 14l5 2v3c0 .6-.4 1-1 1C9.8 20 4 14.2 4 6V5z"/>'),
 };
 
+// '2026-12-03 10:50' sanani o'zbekcha ko'rinishga keltiradi: '3-dekabr 2026' (+ vaqt).
 function uzDate(s, withTime) {
   const [d, tm] = String(s || '').split(' ');
   const [y, m, dd] = d.split('-').map(Number);
   if (!y || !m) return esc(s || '');
   return (dd ? `${dd}-${UZ_MONTHS[m - 1].toLowerCase()} ` : `${UZ_MONTHS[m - 1]} `) + y + (withTime && tm ? `, ${tm}` : '');
 }
+// Bugungi kun nomi: 'Payshanba, 3-dekabr'.
 function todayLabel() {
   const n = new Date();
   return `${UZ_DAYS[n.getDay()]}, ${n.getDate()}-${UZ_MONTHS[n.getMonth()].toLowerCase()} ${n.getFullYear()}`;
 }
+// Oldingi davrga nisbatan o'zgarish belgisi (+12% yashil / -5% qizil). inverse=true bo'lsa kamayish yaxshi hisoblanadi.
 function deltaBadge(cur, prev, inverse) {
   if (!prev) return cur ? '<span class="dl up">yangi</span>' : '<span class="dl">—</span>';
   const p = Math.round((cur - prev) / prev * 100);
@@ -717,22 +744,27 @@ function deltaBadge(cur, prev, inverse) {
   const good = inverse ? p < 0 : p > 0;
   return `<span class="dl ${good ? 'up' : 'down'}">${p > 0 ? '↑' : '↓'} ${Math.abs(p)}%</span>`;
 }
+// Dashboard so'rovi uchun davr parametrlari (period=7 yoki from/to).
 function dashQuery() {
   const d = state.dash || { period: '7' };
   return d.period === 'custom' ? `from=${d.from}&to=${d.to}` : `period=${d.period}`;
 }
+// Operatorning kassaga qarzi bo'lsa ogohlantirish (qarz to'lanmaguncha yangi buyurtma yozib bo'lmaydi).
 function debtBanner(debt) {
   if (!(debt > 0)) return '';
   return `<div class="debt-banner">${DI.x}<div><b>Sizda kassaga ${fmt(debt)} so'm qarz bor.</b><br>
     Pulni kassirga topshirmaguningizcha yangi jo'natma qabul qila olmaysiz. Kassir qabul qilgach, blok avtomatik ochiladi.</div></div>`;
 }
+// Dashboard davrini tanlaydi (bugun, 7 kun, 30 kun ...).
 function setDashPeriod(p) { state.dash = { period: p }; renderPage(); }
+// Dashboard uchun qo'lda kiritilgan sanalar oralig'ini qo'llaydi.
 function applyDashRange() {
   const f = document.getElementById('dash-from').value, t = document.getElementById('dash-to').value;
   if (!f || !t) return toast('Ikkala sanani tanlang', 'error');
   state.dash = { period: 'custom', from: f, to: t };
   renderPage();
 }
+// Serverdan CSV faylni (token bilan) yuklab oladi.
 function downloadCSV(path) {
   fetch('/api' + path, { headers: { 'Authorization': 'Bearer ' + state.token } })
     .then(r => {
@@ -751,6 +783,7 @@ function downloadCSV(path) {
     })
     .catch(e => toast(e.message, 'error'));
 }
+// Dashboard hisobotini yuklab olish: kunlik, haftalik yoki oylik.
 function dashDownload(kind) {
   const r = state.dashRange;
   const qs = `from=${r.from}&to=${r.to}`;
@@ -760,6 +793,7 @@ window.setDashPeriod = setDashPeriod;
 window.applyDashRange = applyDashRange;
 window.dashDownload = dashDownload;
 
+// Dashboard sahifasi: tanlangan davr ko'rsatkichlari, oldingi davr bilan solishtirish, grafik va oxirgi buyurtmalar.
 PAGES.dashboard = async (u) => {
   const isAdmin = u.role === 'admin' || u.role === 'manager';
   const [d, extra] = await Promise.all([
@@ -977,6 +1011,7 @@ PAGES.dashboard = async (u) => {
 const ORDER_STATUSES = ['Qabul qilindi', "Yo'lda", 'Yetkazildi', 'Bekor qilindi'];
 const ORDERS_PER_PAGE = 50;
 
+// Jo'natmalar sahifasi: qidiruv, holat bo'yicha filtr va sahifalash (server tomonda).
 PAGES.orders = async (u) => {
   const filter = state.orderFilter || { q: '', status: '', page: 1 };
   const qs = new URLSearchParams({ per: String(ORDERS_PER_PAGE), page: String(filter.page || 1) });
@@ -1032,6 +1067,7 @@ PAGES.orders = async (u) => {
   `;
 };
 
+// Jo'natmalar filtrini qo'llaydi (qidiruv so'zi + holat) va 1-sahifaga qaytadi.
 function applyOrderFilter(status) {
   const prev = state.orderFilter || {};
   state.orderFilter = {
@@ -1041,14 +1077,17 @@ function applyOrderFilter(status) {
   };
   renderPage();
 }
+// Jo'natmalar ro'yxatining boshqa sahifasiga o'tadi.
 function orderPage(p) {
   state.orderFilter = { ...(state.orderFilter || { q: '', status: '' }), page: p };
   renderPage();
 }
+// Jo'natmalar filtrini tozalaydi.
 function clearOrderFilter() {
   state.orderFilter = { q: '', status: '', page: 1 };
   renderPage();
 }
+// Joriy filtr bo'yicha jo'natmalarni CSV (Excel) ga yuklab oladi.
 function exportOrdersCSV() {
   const f = state.orderFilter || {};
   const qs = new URLSearchParams();
@@ -1061,6 +1100,7 @@ window.orderPage = orderPage;
 window.clearOrderFilter = clearOrderFilter;
 window.exportOrdersCSV = exportOrdersCSV;
 
+// Holat uchun rangli belgi (Qabul qilindi — ko'k, Yetkazildi — yashil ...).
 function badgeFor(status) {
   const map = {
     'Qabul qilindi': 'blue',
@@ -1071,6 +1111,7 @@ function badgeFor(status) {
   return `<span class="badge ${map[status] || 'gray'}">${esc(status)}</span>`;
 }
 
+// Buyurtma tafsilotlari oynasi; ruxsat bo'lsa holatni o'zgartirish ham shu yerda.
 async function viewOrder(id) {
   const o = state.orders.find(x => x.id === id);
   if (!o) return;
@@ -1111,6 +1152,7 @@ async function viewOrder(id) {
   `);
 }
 
+// Buyurtma holatini o'zgartiradi; kuryer 'Yetkazildi' tanlasa avval isbot (rasm + imzo) oynasi ochiladi.
 async function updateStatus(id) {
   const status = document.getElementById('new-status').value;
   const reason = document.getElementById('status-reason').value.trim();
@@ -1180,6 +1222,7 @@ let _podImage = null;
 let _sigCtx = null;
 let _sigDrawing = false;
 
+// Yetkazish isboti uchun tanlangan rasmni o'qiydi (3 MB gacha) va ko'rsatadi.
 function onPODImage(e) {
   const file = e.target.files[0];
   if (!file) return;
@@ -1197,6 +1240,7 @@ function onPODImage(e) {
   reader.readAsDataURL(file);
 }
 
+// Imzo chizish maydonini tayyorlaydi (sichqoncha va barmoq bilan).
 function initSigCanvas() {
   const c = document.getElementById('pod-sig');
   if (!c) return;
@@ -1207,13 +1251,17 @@ function initSigCanvas() {
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
+  // Sichqoncha/barmoq nuqtasini canvas koordinatasiga aylantiradi.
   function pos(e) {
     const r = c.getBoundingClientRect();
     const t = e.touches ? e.touches[0] : e;
     return { x: (t.clientX - r.left) * (c.width / r.width), y: (t.clientY - r.top) * (c.height / r.height) };
   }
+  // Chizishni boshlash.
   function start(e) { e.preventDefault(); _sigDrawing = true; const p = pos(e); ctx.beginPath(); ctx.moveTo(p.x, p.y); }
+  // Chiziq chizish.
   function move(e) { if (!_sigDrawing) return; e.preventDefault(); const p = pos(e); ctx.lineTo(p.x, p.y); ctx.stroke(); }
+  // Chizishni tugatish.
   function end(e) { _sigDrawing = false; }
 
   c.addEventListener('mousedown', start);
@@ -1225,11 +1273,13 @@ function initSigCanvas() {
   c.addEventListener('touchend', end);
 }
 
+// Imzoni tozalaydi.
 function clearSig() {
   const c = document.getElementById('pod-sig');
   if (c && _sigCtx) _sigCtx.clearRect(0, 0, c.width, c.height);
 }
 
+// Imzo maydoni bo'shmi (birorta chizilgan piksel yo'qmi).
 function isSigEmpty() {
   const c = document.getElementById('pod-sig');
   if (!c) return true;
@@ -1238,6 +1288,7 @@ function isSigEmpty() {
   return true;
 }
 
+// Isbotni (rasm, imzo, oluvchi ismi) saqlaydi va buyurtmani 'Yetkazildi' qiladi.
 async function submitPOD(orderId, reason) {
   if (!_podImage) return toast('Rasm yuklang', 'error');
   const sig = isSigEmpty() ? '' : document.getElementById('pod-sig').toDataURL('image/png');
@@ -1482,27 +1533,32 @@ PAGES['new-order'] = async (u) => {
   `;
 };
 
+// Yangi qabul sahifasi ochilganda narxni birinchi marta hisoblaydi.
 function initNewOrderPage() {
   updateQuote();
 }
 PAGE_HOOKS['new-order'] = initNewOrderPage;
 
+// 'Ichkarida' da 'Boshqa' tanlansa, mahsulot nomini yozish maydonini ko'rsatadi.
 function toggleContentCustom() {
   const v = document.getElementById('f-content').value;
   document.getElementById('f-content-custom-row').style.display = v === 'Boshqa' ? '' : 'none';
 }
 
+// Eshikkacha yetkazish tugmasini yoqadi/o'chiradi (narxni qayta hisoblamaydi).
 function setDoor(on) {
   document.getElementById('f-door-sw').classList.toggle('on', on);
   const h = document.getElementById('f-door');
   h.value = on ? '1' : '0';
   h.dataset.auto = '';
 }
+// Eshikkacha yetkazishni almashtiradi va narxni qayta hisoblaydi.
 function toggleDoor() {
   setDoor(document.getElementById('f-door').value !== '1');
   updateQuote();
 }
 
+// Viloyat tanlanganda: boshqa viloyat filialini olib tashlaydi; ofis bitta bo'lsa o'zi tanlanadi, bir nechta bo'lsa ro'yxat ochiladi.
 function updateDistrictList() {
   // Viloyat o'zgarsa — tanlangan filial boshqa viloyatniki bo'lsa, tozalaymiz
   const region = document.getElementById('f-rr').value;
@@ -1518,6 +1574,7 @@ function updateDistrictList() {
 
 // ----- Ochiladigan ro'yxat (popover): tumanlar va filiallar uchun -----
 let _pick = null;
+// Ochiq turgan ro'yxat oynasini (popover) yopadi.
 function closePick() {
   if (!_pick) return;
   _pick.el.remove();
@@ -1527,6 +1584,7 @@ function closePick() {
   document.querySelector('.content')?.removeEventListener('scroll', _pick.place);
   _pick = null;
 }
+// Maydon ostida chiroyli ro'yxat oynasini ochadi: sarlavha, soni, klaviatura bilan tanlash, tashqariga bosilsa yopiladi.
 function openPick(anchor, { id, title, items, empty, onPick }) {
   if (_pick && _pick.id === id) { _pick.render(items); return; }
   closePick();
@@ -1583,6 +1641,7 @@ function openPick(anchor, { id, title, items, empty, onPick }) {
   render(items); place();
 }
 
+// Tanlangan viloyatning tumanlari ro'yxati (yozilgan so'z bo'yicha filtrlanadi).
 function openDistrictPick() {
   const inp = document.getElementById('f-rd');
   const region = document.getElementById('f-rr').value;
@@ -1596,6 +1655,7 @@ function openDistrictPick() {
   });
 }
 
+// Qabul qilish filialini o'rnatadi yoki tozalaydi (b = null).
 function setReceiverBranch(b) {
   document.getElementById('f-rbr').value = b ? b.code : '';
   const lbl = document.getElementById('f-rbr-label');
@@ -1605,6 +1665,7 @@ function setReceiverBranch(b) {
   btn.dataset.auto = ''; btn.classList.remove('lk-auto');
 }
 
+// Filiallar ro'yxati: viloyat bo'yicha, tanlangan tumandagilari birinchi; tanlansa viloyat va tuman ham to'ladi.
 function openBranchPick() {
   const region = document.getElementById('f-rr').value;
   const district = document.getElementById('f-rd').value;
@@ -1649,6 +1710,7 @@ function updatePkgSizes() {
   updateQuote();
 }
 
+// Tanlangan qadoq: 'Paket - M' ko'rinishida (tanlanmagan bo'lsa bo'sh).
 function packageValue() {
   const t = document.getElementById('f-pkg-type')?.value;
   const s = document.getElementById('f-pkg-size')?.value;
@@ -1658,11 +1720,13 @@ window.updatePkgSizes = updatePkgSizes;
 
 let _quoteTimer = null;
 let _quoteSeq = 0;
+// Narxni qayta hisoblashni 250 ms kechiktiradi (har bir harfda so'rov yubormaslik uchun).
 function debounceQuote() {
   clearTimeout(_quoteTimer);
   _quoteTimer = setTimeout(updateQuote, 250);
 }
 
+// Serverdan narxni hisoblatib, chekdagi qatorlarni yangilaydi; eski kechikkan javob yangisini bosib ketmaydi.
 async function updateQuote() {
   const weight = parseFloat(document.getElementById('f-wt')?.value) || 0;
   const length = parseFloat(document.getElementById('f-length')?.value) || 0;
@@ -1694,6 +1758,7 @@ async function updateQuote() {
   } catch (e) { /* jim o'tkazamiz — forma to'ldirilmagan bo'lishi mumkin */ }
 }
 
+// Qo'lda o'zgartirilgan narxni taklif narxga qaytaradi.
 function resetToSuggested() {
   state.priceDirty = false;
   if (state.lastQuote) document.getElementById('f-price').value = state.lastQuote.price;
@@ -1703,10 +1768,12 @@ function resetToSuggested() {
 // ----- Telefon bo'yicha eslab qolish: ism (yuboruvchi/oluvchi) va oluvchining oxirgi manzili -----
 // Faqat bo'sh yoki avval avtomatik to'ldirilgan maydonlar yoziladi — operator qo'lda yozganini bosib ketmaydi.
 const _lkTimers = {}, _lkLast = {};
+// Telefon bo'yicha qidiruvni biroz kechiktirib ishga tushiradi (kind: 's' yuboruvchi, 'r' oluvchi).
 function phoneLookupSoon(kind, delay = 250) {
   clearTimeout(_lkTimers[kind]);
   _lkTimers[kind] = setTimeout(() => phoneLookup(kind), delay);
 }
+// Maydonni avtomatik to'ldiradi — faqat bo'sh yoki avval avtomatik to'lgan bo'lsa; qo'lda yozilganga tegmaydi.
 function autoSet(id, value) {
   const el = document.getElementById(id);
   if (!el || value == null || value === '') return false;
@@ -1721,6 +1788,7 @@ function autoSet(id, value) {
   }
   return true;
 }
+// Avtomatik to'ldirilgan maydonlarni tozalaydi (qo'lda yozilganlari qoladi).
 function clearAuto(ids) {
   ids.forEach(id => {
     const el = document.getElementById(id);
@@ -1730,6 +1798,7 @@ function clearAuto(ids) {
 const LK_S_FIELDS = ['f-sn'];
 const LK_R_FIELDS = ['f-rn', 'f-rp2', 'f-rr', 'f-rd', 'f-addr'];
 
+// Telefon bo'yicha mijozni topadi: ismini, oluvchi uchun esa oxirgi manzil va filialini to'ldiradi.
 async function phoneLookup(kind) {
   const inp = document.getElementById(kind === 's' ? 'f-sp' : 'f-rp');
   const hint = document.getElementById('lk-' + kind);
@@ -1788,6 +1857,7 @@ async function phoneLookup(kind) {
   hint.className = 'lk-hint'; hint.hidden = false;
 }
 
+// 'Boshqa manzil' tugmasi: oluvchining avtomatik to'lgan manzil va filialini tozalaydi.
 function clearReceiverAuto() {
   clearAuto(['f-rp2', 'f-rr', 'f-rd', 'f-addr']);
   const btn = document.getElementById('f-rbr-btn');
@@ -1800,10 +1870,12 @@ function clearReceiverAuto() {
 
 // Eski nomlar (boshqa joylardan chaqirilsa ishlasin)
 function lookupSender() { phoneLookupSoon('s', 0); }
+// Eski nom — oluvchi qidiruvi.
 function lookupReceiver() { phoneLookupSoon('r', 0); }
 window.phoneLookupSoon = phoneLookupSoon;
 window.clearReceiverAuto = clearReceiverAuto;
 
+// 'Nusxalash': yuboruvchini qoldirib, oluvchi va narxni tozalaydi — bitta mijoz bir necha jo'natma yuborganda.
 function duplicateSender() {
   // Yuboruvchi ma'lumotlarini saqlab, qabul qiluvchi va narxni tozalaydi (tez-tez bitta mijoz bir nechta parcha yuboradi)
   ['f-rn', 'f-rp', 'f-rp2', 'f-addr', 'f-rd', 'f-cod'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
@@ -1818,6 +1890,7 @@ function duplicateSender() {
   toast('✅ Yuboruvchi saqlandi — keyingi parcha uchun qabul qiluvchini kiriting', 'success');
 }
 
+// Formadagi ma'lumotlardan buyurtma yaratadi va yo'l varaqasini (yorliq) ochadi.
 async function createOrder() {
   const content = document.getElementById('f-content').value;
   const contentCustom = document.getElementById('f-content-custom').value.trim();
@@ -1882,6 +1955,7 @@ function showModal(html) {
   document.body.appendChild(bg);
   labelTables(bg);
 }
+// Ochiq oynani (modal) yopadi.
 function closeModal() {
   const m = document.getElementById('modal-bg');
   if (m) m.remove();
@@ -1900,6 +1974,7 @@ async function boot() {
   }
 }
 
+// Sahifa ochilganda: token bo'lsa tizimga, aks holda login yoki bosh sahifaga.
 function route() {
   if (state.token) return boot();
   if (location.hash === '#login') return renderLogin();

@@ -29,11 +29,14 @@ from urllib.parse import quote
 BASE = os.path.dirname(os.path.abspath(__file__))
 
 
+# Muhit o'zgaruvchisini o'qiydi (bo'shliqlarsiz).
 def env(name, default=""):
     return os.environ.get(name, default).strip()
 
 
+# Barcha sozlamalar muhit o'zgaruvchilaridan o'qiladi (baza turi, fayllar joyi, AWS va h.k.).
 class Config:
+    # Boshlang'ich sozlash.
     def __init__(self):
         self.storage = env("BTS_STORAGE", "json").lower()
         self.json_path = env("BTS_DB", os.path.join(BASE, "data", "db.json"))
@@ -49,10 +52,12 @@ class Config:
         self.local_files = env("BTS_FILES", os.path.join(BASE, "data", "files"))
         self.secret_key = env("BTS_SECRET_KEY") or secrets.token_hex(32)
 
+    # AWS xizmati uchun boto3 klient yaratadi.
     def boto(self, service):
         import boto3
         return boto3.client(service, region_name=self.region)
 
+    # Admin paroli: muhit o'zgaruvchisidan yoki AWS Secrets Manager dan.
     def admin_password(self):
         pw = env("BTS_ADMIN_PASSWORD")
         sid = env("ADMIN_SECRET_ID")
@@ -64,6 +69,7 @@ class Config:
                 pw = raw
         return pw
 
+    # Postgres ulanish ma'lumotlari: muhit o'zgaruvchilaridan yoki Secrets Manager dan.
     def db_credentials(self):
         sid = env("DB_SECRET_ID")
         c = {"host": env("DB_HOST"), "port": int(env("DB_PORT", "5432")), "dbname": env("DB_NAME", "bts"),
@@ -82,37 +88,46 @@ class Config:
         return c
 
 
+# Fayl saqlash (S3/lokal) bilan bog'liq xato.
 class ObjectError(Exception):
     pass
 
 
+# Fayllarni (rasm, isbot) AWS S3 da saqlash.
 class S3Store:
     kind = "s3"
 
+    # Boshlang'ich sozlash.
     def __init__(self, cfg):
         self.cfg, self.bucket, self.prefix = cfg, cfg.s3_bucket, cfg.s3_prefix
         self._c = None
 
+    # S3 klient (birinchi ishlatilganda yaratiladi).
     @property
     def c(self):
         if self._c is None:
             self._c = self.cfg.boto("s3")
         return self._c
 
+    # Kalitga prefiks qo'shadi.
     def _k(self, key):
         return self.prefix + key
 
+    # Faylni saqlaydi.
     def put(self, key, data, content_type="application/octet-stream", filename=None):
         self.c.put_object(Bucket=self.bucket, Key=self._k(key), Body=data,
                           ContentType=content_type, ServerSideEncryption="AES256")
 
+    # Faylni o'qiydi: (ma'lumot, content-type).
     def get(self, key):
         r = self.c.get_object(Bucket=self.bucket, Key=self._k(key))
         return r["Body"].read(), r.get("ContentType", "application/octet-stream")
 
+    # Faylni o'chiradi.
     def delete(self, key):
         self.c.delete_object(Bucket=self.bucket, Key=self._k(key))
 
+    # Prefiks bo'yicha fayllar ro'yxati.
     def list(self, prefix=""):
         out, token = [], None
         while True:
@@ -127,29 +142,35 @@ class S3Store:
                 return out
             token = r["NextContinuationToken"]
 
+    # Faylni yuklab olish uchun vaqtinchalik havola.
     def url(self, key, filename=None, expires=300):
         params = {"Bucket": self.bucket, "Key": self._k(key)}
         if filename:
             params["ResponseContentDisposition"] = 'attachment; filename="%s"' % quote(filename)
         return self.c.generate_presigned_url("get_object", Params=params, ExpiresIn=expires)
 
+    # Saqlash joyi haqida ma'lumot.
     def info(self):
         return {"kind": "s3", "target": "s3://%s/%s" % (self.bucket, self.prefix)}
 
 
+# Fayllarni serverning o'z diskida saqlash; havolalar imzo bilan himoyalangan.
 class LocalStore:
     kind = "local"
 
+    # Boshlang'ich sozlash.
     def __init__(self, cfg):
         self.root, self.secret = cfg.local_files, cfg.secret_key.encode()
         os.makedirs(self.root, exist_ok=True)
 
+    # Kalitdan disk yo'lini yasaydi va papkadan tashqariga chiqib ketishning oldini oladi.
     def _p(self, key):
         p = os.path.normpath(os.path.join(self.root, key))
         if not p.startswith(os.path.normpath(self.root) + os.sep):
             raise ObjectError("Noto'g'ri kalit")
         return p
 
+    # Faylni saqlaydi.
     def put(self, key, data, content_type="application/octet-stream", filename=None):
         p = self._p(key)
         os.makedirs(os.path.dirname(p), exist_ok=True)
@@ -158,6 +179,7 @@ class LocalStore:
         with open(p + ".ctype", "w") as f:
             f.write(content_type)
 
+    # Faylni o'qiydi: (ma'lumot, content-type).
     def get(self, key):
         p = self._p(key)
         if not os.path.isfile(p):
@@ -168,12 +190,14 @@ class LocalStore:
         with open(p, "rb") as f:
             return f.read(), ct
 
+    # Faylni o'chiradi.
     def delete(self, key):
         p = self._p(key)
         for x in (p, p + ".ctype"):
             if os.path.exists(x):
                 os.remove(x)
 
+    # Prefiks bo'yicha fayllar ro'yxati.
     def list(self, prefix=""):
         out = []
         for d, _, files in os.walk(self.root):
@@ -188,28 +212,34 @@ class LocalStore:
                                 "modified": datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M")})
         return sorted(out, key=lambda x: x["key"])
 
+    # Havola uchun HMAC imzo.
     def sign(self, key, exp):
         return hmac.new(self.secret, ("%s|%d" % (key, exp)).encode(), hashlib.sha256).hexdigest()
 
+    # Havola imzosi to'g'ri va muddati o'tmaganmi.
     def verify(self, key, exp, sig):
         try:
             return int(exp) > time.time() and hmac.compare_digest(self.sign(key, int(exp)), sig)
         except (ValueError, TypeError):
             return False
 
+    # Faylni yuklab olish uchun vaqtinchalik havola.
     def url(self, key, filename=None, expires=300):
         exp = int(time.time()) + expires
         u = "/files/%s?exp=%d&sig=%s" % (quote(key), exp, self.sign(key, exp))
         return u + ("&name=" + quote(filename) if filename else "")
 
+    # Saqlash joyi haqida ma'lumot.
     def info(self):
         return {"kind": "local", "target": self.root}
 
 
+# S3 sozlangan bo'lsa S3, aks holda lokal disk.
 def make_object_store(cfg):
     return S3Store(cfg) if cfg.s3_bucket else LocalStore(cfg)
 
 
+# Bitta qatorli JSON log yozadi (CloudWatch/journalctl uchun qulay).
 def log_json(event, **fields):
     rec = {"ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "event": event}
     rec.update(fields)
@@ -217,9 +247,11 @@ def log_json(event, **fields):
     sys.stdout.flush()
 
 
+# So'rovlar, xatolar, buyurtmalar sonini sanaydi va har daqiqada CloudWatch ga yuboradi.
 class Metrics:
     NAMES = ("Requests", "Errors5xx", "OrdersCreated", "LoginFailed", "FilesUploaded")
 
+    # Boshlang'ich sozlash.
     def __init__(self, cfg):
         self.cfg = cfg
         self.counts = {n: 0 for n in self.NAMES}
@@ -231,14 +263,17 @@ class Metrics:
         if cfg.cw_namespace:
             threading.Thread(target=self._loop, daemon=True, name="cw-metrics").start()
 
+    # Hisoblagichni oshiradi.
     def inc(self, name, n=1):
         with self.lock:
             self.counts[name] = self.counts.get(name, 0) + n
 
+    # Hisoblagichlarning hozirgi qiymatlari.
     def snapshot(self):
         with self.lock:
             return dict(self.counts)
 
+    # Ko'paygan qiymatlarni CloudWatch ga yuboradi.
     def _push(self, delta):
         if self._cw is None:
             self._cw = self.cfg.boto("cloudwatch")
@@ -246,6 +281,7 @@ class Metrics:
         if data:
             self._cw.put_metric_data(Namespace=self.cfg.cw_namespace, MetricData=data)
 
+    # Fon oqimi: har 60 soniyada metrikalarni yuboradi.
     def _loop(self):
         sent = {n: 0 for n in self.NAMES}
         while True:
@@ -261,6 +297,7 @@ class Metrics:
                 self.last_error = "%s: %s" % (type(e).__name__, e)
                 log_json("metrics_error", error=self.last_error)
 
+    # CloudWatch ulanishini tekshiradi.
     def selftest(self):
         if not self.cfg.cw_namespace:
             return {"ok": None, "detail": "CW_NAMESPACE sozlanmagan"}

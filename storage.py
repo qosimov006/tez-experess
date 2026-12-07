@@ -11,22 +11,27 @@ DOC_KEYS = ("settings", "dict", "audit", "collections", "shifts", "complaints",
             "supply_requests", "supply_stock", "vehicles", "cash_debts")
 
 
+# Obyektni JSON matnga aylantiradi (kalitlar tartiblangan — o'zgarishni solishtirish oson bo'lsin).
 def _dump(obj):
     return json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
+# Lokal rejim: butun baza bitta data/db.json faylida saqlanadi.
 class JsonFileStore:
     kind = "json"
 
+    # Ulanish sozlamalarini saqlab qo'yadi.
     def __init__(self, path):
         self.path = path
 
+    # Bazani o'qiydi (yo'q bo'lsa None).
     def load(self):
         if not os.path.exists(self.path):
             return None
         with open(self.path, encoding="utf-8") as f:
             return json.load(f)
 
+    # Bazani saqlaydi.
     def save(self, db):
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
         tmp = self.path + ".tmp"
@@ -34,6 +39,7 @@ class JsonFileStore:
             json.dump(db, f, ensure_ascii=False, indent=2)
         os.replace(tmp, self.path)
 
+    # Zaxira nusxa oladi.
     def backup(self):
         if os.path.exists(self.path):
             d = os.path.join(os.path.dirname(self.path), "backup")
@@ -42,14 +48,18 @@ class JsonFileStore:
             for old in sorted(os.listdir(d))[:-14]:
                 os.remove(os.path.join(d, old))
 
+    # Baza ishlayaptimi — tekshiruv.
     def ping(self):
         return True
 
+    # Saqlash turi haqida ma'lumot (health sahifasi uchun).
     def info(self):
         return {"kind": self.kind, "path": self.path}
 
 
+# Postgres yoki SQLite: baza bo'laklarga bo'linib jadvallarda saqlanadi; faqat o'zgargan qismlar yoziladi.
 class SqlStore:
+    # Ulanish sozlamalarini saqlab qo'yadi.
     def __init__(self, dialect, connect, label=""):
         assert dialect in ("postgres", "sqlite")
         self.dialect, self.kind, self._connect, self.label = dialect, dialect, connect, label
@@ -57,20 +67,24 @@ class SqlStore:
         self._cache = {}
         self._lock = threading.RLock()
 
+    # Postgres ishlatilyaptimi.
     @property
     def _pg(self):
         return self.dialect == "postgres"
 
+    # SQL so'rovni tanlangan bazaga moslaydi (JSONB/TEXT turlari, ? yoki %s belgilar).
     def _q(self, sql):
         sql = sql.replace("{J}", "JSONB" if self._pg else "TEXT")
         sql = sql.replace("{JP}", "CAST(? AS JSONB)" if self._pg else "?")
         return sql.replace("?", "%s") if self._pg else sql
 
+    # Ochiq ulanishni beradi, yo'q bo'lsa yangisini ochadi.
     def _conn_get(self):
         if self._conn is None:
             self._conn = self._connect()
         return self._conn
 
+    # Ulanishni yopadi (uzilib qolsa qayta ulanish uchun).
     def _reset(self):
         try:
             if self._conn is not None:
@@ -79,6 +93,7 @@ class SqlStore:
             pass
         self._conn = None
 
+    # Baza amalini bajaradi; ulanish uzilsa bir marta qayta urinadi.
     def _run(self, fn):
         with self._lock:
             for attempt in (1, 2):
@@ -113,6 +128,7 @@ class SqlStore:
     DELETE = {"kv": "DELETE FROM kv WHERE k = ?", "users": "DELETE FROM users WHERE id = ?",
               "customers": "DELETE FROM customers WHERE phone = ?", "orders": "DELETE FROM orders WHERE id = ?"}
 
+    # Bazani saqlanadigan bo'laklarga ajratadi (kv kalitlar, foydalanuvchilar, mijozlar, buyurtmalar).
     def _rows(self, db):
         r = {}
         for k in SCALAR_KEYS + DOC_KEYS:
@@ -130,7 +146,9 @@ class SqlStore:
             r[("orders", o["id"])] = ((o["id"], o["code"], o["status"], o["created"], j), j)
         return r
 
+    # Bazani o'qiydi (yo'q bo'lsa None).
     def load(self):
+        # Shu amalning bazada bajariladigan ichki qismi.
         def work(conn):
             cur = conn.cursor()
             for stmt in self.SCHEMA:
@@ -153,9 +171,11 @@ class SqlStore:
             self._cache = {k: v[1] for k, v in self._rows(db).items()}
         return db
 
+    # Bazani saqlaydi.
     def save(self, db):
         rows = self._rows(db)
 
+        # Shu amalning bazada bajariladigan ichki qismi.
         def work(conn):
             cur = conn.cursor()
             changed = [k for k, v in rows.items() if self._cache.get(k) != v[1]]
@@ -171,19 +191,24 @@ class SqlStore:
         self._cache = {k: v[1] for k, v in rows.items()}
         return result
 
+    # Zaxira nusxa oladi.
     def backup(self):
         pass
 
+    # Baza ishlayaptimi — tekshiruv.
     def ping(self):
+        # Shu amalning bazada bajariladigan ichki qismi.
         def work(conn):
             cur = conn.cursor()
             cur.execute("SELECT 1")
             return cur.fetchone()[0] == 1
         return self._run(work)
 
+    # O'z-o'zini tekshirish: yozib, qayta o'qib ko'radi.
     def roundtrip(self, marker):
         key = "selftest"
 
+        # Shu amalning bazada bajariladigan ichki qismi.
         def work(conn):
             cur = conn.cursor()
             cur.execute(self._q(self.UPSERT["kv"]), (key, _dump({"marker": marker})))
@@ -196,7 +221,9 @@ class SqlStore:
             return v.get("marker") == marker
         return self._run(work)
 
+    # Saqlash turi haqida ma'lumot (health sahifasi uchun).
     def info(self):
+        # Shu amalning bazada bajariladigan ichki qismi.
         def work(conn):
             cur = conn.cursor()
             cur.execute("SELECT version()" if self._pg else "SELECT 'SQLite ' || sqlite_version()")
@@ -209,6 +236,7 @@ class SqlStore:
         return self._run(work)
 
 
+# Sozlamaga (BTS_STORAGE) qarab kerakli saqlash turini yaratadi: json, sqlite yoki postgres.
 def make_store(cfg):
     kind = cfg.storage
     if kind == "json":
@@ -217,6 +245,7 @@ def make_store(cfg):
         import sqlite3
         path = cfg.sqlite_path
 
+        # Bazaga yangi ulanish ochadi.
         def connect():
             os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
             return sqlite3.connect(path, check_same_thread=False)
@@ -224,6 +253,7 @@ def make_store(cfg):
     if kind == "postgres":
         c = cfg.db_credentials()
 
+        # Bazaga yangi ulanish ochadi.
         def connect():
             import psycopg2
             return psycopg2.connect(host=c["host"], port=c["port"], dbname=c["dbname"],
