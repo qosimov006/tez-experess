@@ -525,6 +525,7 @@ const MENUS = {
     { k: 'couriers', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="3" y="7" width="13" height="8" rx="1.5"/><path d="M16 9h3l2 4"/><circle cx="7.5" cy="18" r="2"/><circle cx="17.5" cy="18" r="2"/></svg>', l: 'Kuryerlar' },
     { k: 'users', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><circle cx="9" cy="8" r="3.2"/><path d="M2.5 20c0-3.3 3-5.5 6.5-5.5s6.5 2.2 6.5 5.5"/><circle cx="17" cy="9" r="2.6"/><path d="M15.5 14.3c2.6.4 4.5 2.3 4.5 5.2"/></svg>', l: 'Xodimlar' },
     { k: 'branches', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="4" y="2" width="16" height="20" rx="1"/><path d="M9 7h1M14 7h1M9 11h1M14 11h1M9 15h1M14 15h1"/><path d="M10 22v-4h4v4"/></svg>', l: 'Filiallar' },
+    { k: 'hubs', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M3 21V8l9-5 9 5v13"/><path d="M7 21v-8h10v8"/><path d="M7 17h10"/></svg>', l: 'Saralash markazlari' },
     { k: 'vehicles', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="3" y="7" width="13" height="8" rx="1.5"/><path d="M16 9h3l2 4"/><circle cx="7.5" cy="18" r="2"/><circle cx="17.5" cy="18" r="2"/></svg>', l: 'Mashinalar' },
     { k: 'handover', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>', l: 'Smena kassasi' },
     { k: 'tariff', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="2" y="7" width="20" height="11" rx="2"/><circle cx="12" cy="12.5" r="3"/></svg>', l: 'Tariflar' },
@@ -555,6 +556,7 @@ const MENUS = {
     { k: 'dashboard', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M4 20V10"/><path d="M12 20V4"/><path d="M20 20v-6"/></svg>', l: 'Dashboard' },
     { k: 'parcels', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M20 20l-4.5-4.5"/></svg>', l: 'Mijoz pochtasi' },
     { k: 'orders', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg>', l: "Jo'natmalar" },
+    { k: 'hubs', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M3 21V8l9-5 9 5v13"/><path d="M7 21v-8h10v8"/><path d="M7 17h10"/></svg>', l: 'Saralash markazlari' },
     { k: 'customers', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6"/></svg>', l: 'Mijozlar' },
     { k: 'supply-view', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg>', l: "Qadoqlash (faqat ko'rish)" },
     { k: 'reports', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>', l: 'Hisobotlar' },
@@ -1148,19 +1150,31 @@ function trackAddForm(o) {
   const brs = (state.dict?.branches || []).filter(b => b.active !== false);
   const recvCode = (String(o.receiver_branch || '').match(/^\s*(\d+)/) || [])[1]
     || (brs.find(b => b.region === o.receiver_region) || {}).code || '';
+  const hubs = state.dict?.hubs || [];
+  const hubCode = (hubs.find(h => (h.regions || []).includes(o.receiver_region)) || hubs[0] || {}).code || '';
   return `<details class="tl-add"><summary>${DI.plus || '+'} Bosqich qo'shish</summary>
     <div class="tl-add-grid">
       <div class="mini-row"><label>Bosqich</label>
-        <select id="tr-ev" onchange="document.getElementById('tr-br-row').style.display=this.value==='Kuryerga berildi'||this.value==='Izoh'?'none':''">
+        <select id="tr-ev" onchange="trackFormToggle()">
           <option>Filialga yetib keldi</option><option>Saralash markazida</option><option>Kuryerga berildi</option><option>Izoh</option>
         </select></div>
       <div class="mini-row" id="tr-br-row"><label>Joy (filial)</label>
         <select id="tr-br"><option value="">— tanlanmagan —</option>${brs.map(b => `<option value="${esc(b.code)}"${b.code === recvCode ? ' selected' : ''}>${esc(b.code)} - ${esc(b.name)}</option>`).join('')}</select></div>
+      <div class="mini-row" id="tr-hub-row" style="display:none"><label>Saralash markazi</label>
+        <select id="tr-hub">${hubs.map(h => `<option value="${esc(h.code)}"${h.code === hubCode ? ' selected' : ''}>${esc(h.code)} - ${esc(h.name)}</option>`).join('')}</select></div>
     </div>
     <div class="mini-row"><label>Izoh</label><input id="tr-note" placeholder="Masalan: olib ketish uchun SMS yuborildi"></div>
     <button type="button" class="btn btn-primary btn-sm" id="tr-save" onclick="addTrackStep(${o.id})">Qo'shish</button>
   </details>`;
 }
+
+// Bosqich turiga qarab joy maydonini almashtiradi: filial, saralash markazi yoki joysiz.
+function trackFormToggle() {
+  const ev = document.getElementById('tr-ev').value;
+  document.getElementById('tr-br-row').style.display = ev === 'Filialga yetib keldi' ? '' : 'none';
+  document.getElementById('tr-hub-row').style.display = ev === 'Saralash markazida' ? '' : 'none';
+}
+window.trackFormToggle = trackFormToggle;
 
 // Yangi bosqichni saqlaydi va buyurtma oynasini yangilaydi.
 async function addTrackStep(id) {
@@ -1169,7 +1183,8 @@ async function addTrackStep(id) {
   btn.disabled = true;
   const ev = document.getElementById('tr-ev').value;
   const body = { event: ev, note: document.getElementById('tr-note').value.trim() };
-  if (ev !== 'Kuryerga berildi' && ev !== 'Izoh') body.branch = document.getElementById('tr-br').value;
+  if (ev === 'Filialga yetib keldi') body.branch = document.getElementById('tr-br').value;
+  if (ev === 'Saralash markazida') body.hub = document.getElementById('tr-hub').value;
   try {
     const o = await api('/orders/' + id + '/track', { method: 'POST', body: JSON.stringify(body) });
     const i = state.orders.findIndex(x => x.id === id);

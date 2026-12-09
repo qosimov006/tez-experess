@@ -74,6 +74,25 @@ DEFAULT_CATEGORIES = [
 ]
 
 
+# Saralash markazlari: jo'natmalar viloyatlararo yo'lda shu yerda saralanib, kerakli filialga yuboriladi.
+# "regions" — markaz qaysi viloyatlarga boradigan jo'natmalarni saralaydi.
+DEFAULT_HUBS = [
+    {"code": "S01", "name": "Toshkent saralash markazi", "region": "Toshkent shahri",
+     "address": "Toshkent shahri, Sergeli tumani, Yangi Sergeli yo'li, 35-uy", "phone": "+998 71 200 10 01",
+     "hours": "24/7", "regions": ["Toshkent shahri", "Toshkent viloyati", "Sirdaryo viloyati", "Jizzax viloyati"]},
+    {"code": "S02", "name": "Samarqand saralash markazi", "region": "Samarqand viloyati",
+     "address": "Samarqand shahri, Spitamen shoh ko'chasi, 210-uy", "phone": "+998 66 200 20 02",
+     "hours": "24/7", "regions": ["Samarqand viloyati", "Qashqadaryo viloyati", "Surxondaryo viloyati",
+                                  "Navoiy viloyati", "Buxoro viloyati"]},
+    {"code": "S03", "name": "Farg'ona vodiysi saralash markazi", "region": "Farg'ona viloyati",
+     "address": "Qo'qon shahri, Turkiston ko'chasi, 88-uy", "phone": "+998 73 200 30 03",
+     "hours": "06:00 – 24:00", "regions": ["Farg'ona viloyati", "Andijon viloyati", "Namangan viloyati"]},
+    {"code": "S04", "name": "Xorazm saralash markazi", "region": "Xorazm viloyati",
+     "address": "Urganch shahri, Al-Xorazmiy ko'chasi, 120-uy", "phone": "+998 62 200 40 04",
+     "hours": "06:00 – 24:00", "regions": ["Xorazm viloyati", "Qoraqalpog'iston"]},
+]
+
+
 DEFAULT_VEHICLES = [
     {"id": 1, "name": "Isuzu NQR", "plate": "01 A 123 BC", "driver": "Akmal Karimov", "phone": "+998901234501", "capacity_kg": 5000, "region": "Toshkent shahri", "active": True},
     {"id": 2, "name": "Labo", "plate": "01 B 456 CA", "driver": "Bobur Aliyev", "phone": "+998901234502", "capacity_kg": 800, "region": "Toshkent shahri", "active": True},
@@ -286,6 +305,17 @@ STATUS_TRACK_EVENT = {"Qabul qilindi": "Qabul qilindi", "Yo'lda": "Jo'natildi",
 # Filialni "6001 - ANDIJON" ko'rinishida yozadi.
 def branch_label(b):
     return "%s - %s" % (b["code"], b["name"]) if b else ""
+
+
+# Saralash markazini "S01 - Toshkent saralash markazi" ko'rinishida yozadi.
+def hub_label(h):
+    return "%s - %s" % (h["code"], h["name"]) if h else ""
+
+
+# Shu viloyatga boradigan jo'natmalarni qaysi saralash markazi saralaydi.
+def hub_for_region(db, region):
+    hubs = db["dict"].get("hubs", [])
+    return next((h for h in hubs if region in h.get("regions", [])), hubs[0] if hubs else None)
 
 
 # Jo'natma oxirida qayerga boradi: eshikkacha bo'lsa manzil, aks holda olib ketiladigan ofis.
@@ -849,6 +879,7 @@ def load_db():
     db["settings"].setdefault("categories", json.loads(json.dumps(DEFAULT_CATEGORIES)))
     db.setdefault("vehicles", json.loads(json.dumps(DEFAULT_VEHICLES)))
     db.setdefault("dict", json.loads(json.dumps(DEFAULT_DICT)))
+    db["dict"].setdefault("hubs", json.loads(json.dumps(DEFAULT_HUBS)))
     for b in db["dict"].get("branches", []):
         branch_defaults(b)
     for u in db["users"]:
@@ -1267,7 +1298,7 @@ class Handler(BaseHTTPRequestHandler):
             if not u:
                 return
             d = self.body()
-            for k in ("regions", "branches", "contents", "packages", "payment_types", "transports", "packaging", "org"):
+            for k in ("regions", "branches", "hubs", "contents", "packages", "payment_types", "transports", "packaging", "org"):
                 if k in d:
                     db["dict"][k] = d[k]
             audit(db, u, "dict yangilandi", "", self.ip())
@@ -1527,7 +1558,13 @@ class Handler(BaseHTTPRequestHandler):
                 note = clean_text(d.get("note"), "note", required=False)
                 place = ""
                 code = branch_code_of(d.get("branch"))
-                if code:
+                hub_code = str(d.get("hub") or "").strip()
+                if ev == "Saralash markazida" and hub_code:
+                    h = next((x for x in db["dict"].get("hubs", []) if x["code"] == hub_code), None)
+                    if not h:
+                        return self.err(400, "Saralash markazi topilmadi")
+                    place = hub_label(h)
+                elif code:
                     b = find_branch(db, code)
                     if not b:
                         return self.err(400, "Filial topilmadi")
@@ -1710,6 +1747,35 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(200, {"ok": True})
 
         # ------ mijozlar ------
+        # ------ saralash markazlari: har birida hozir turgan jo'natmalar va bugungi oqim ------
+        if method == "GET" and path == "/api/hubs":
+            u = self.need("admin", "manager", "operator")
+            if not u:
+                return
+            today = now()[:10]
+            week = (datetime.now() - timedelta(days=6)).strftime("%Y-%m-%d")
+            out = []
+            for h in db["dict"].get("hubs", []):
+                lbl = hub_label(h)
+                here, today_n, week_n = [], 0, 0
+                for o in db["orders"]:
+                    tr = o.get("track") or []
+                    hits = [t for t in tr if t["event"] == "Saralash markazida" and t.get("place") == lbl]
+                    if not hits:
+                        continue
+                    if hits[-1]["time"][:10] == today:
+                        today_n += 1
+                    if hits[-1]["time"][:10] >= week:
+                        week_n += 1
+                    # Hozir markazda: oxirgi bosqichi shu markaz va hali yakunlanmagan
+                    if o["status"] not in FINAL and tr[-1] is hits[-1] and (u["role"] == "admin" or visible(u, o)):
+                        v = order_view(o, db)
+                        v["arrived"] = hits[-1]["time"]
+                        here.append(v)
+                here.sort(key=lambda x: x["arrived"])
+                out.append(dict(h, label=lbl, here=here, here_count=len(here), today=today_n, week=week_n))
+            return self.send_json(200, out)
+
         # ------ telefon bo'yicha eslab qolingan ism va oxirgi manzil (Yangi qabul uchun) ------
         if method == "GET" and path == "/api/contacts/lookup":
             if not self.need("admin", "operator", "manager", "cashier"):

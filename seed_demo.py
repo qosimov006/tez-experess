@@ -282,6 +282,16 @@ def seed_operator_shifts(db, now, min_closed=5, days=10):
 
 
 # Demo ma'lumotlarni qo'shadi: kunlik buyurtmalar, operator smenalari, COD, kassa topshiriqlari.
+# server.py dagi DEFAULT_HUBS ro'yxatini o'qiydi (server.py ni import qilmasdan — u import qilinganda bazaga ulanadi).
+def default_hubs():
+    import ast
+    src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "server.py"), encoding="utf-8").read()
+    for node in ast.parse(src).body:
+        if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "DEFAULT_HUBS":
+            return ast.literal_eval(node.value)
+    return []
+
+
 # Demo jo'natmalarga to'liq harakat tarixini yozadi: qabul → jo'natildi → saralash → filialga keldi → (kuryer) → yetkazildi.
 # Faqat "demo" belgili va hali harakat tarixi yo'q buyurtmalarga; qayta ishga tushirish xavfsiz.
 def seed_tracks(db, now):
@@ -301,15 +311,39 @@ def seed_tracks(db, now):
                 or next((b for b in branches if b.get("district") and b["district"] == o.get("receiver_district")), None)
                 or next((b for b in branches if b.get("region") == o.get("receiver_region")), None))
 
+    if not db["dict"].get("hubs"):
+        db["dict"]["hubs"] = default_hubs()
+    hubs = db["dict"]["hubs"]
+
+    # Jo'natma boradigan viloyatni saralaydigan markaz ("S02 - Samarqand saralash markazi")
+    def hub_of(region):
+        h = next((x for x in hubs if region in x.get("regions", [])), hubs[0] if hubs else None)
+        return "%s - %s" % (h["code"], h["name"]) if h else "Saralash markazi"
+
     n = 0
     for o in db["orders"]:
+        # Avvalgi versiyada hammasi "Toshkent saralash markazi" deb yozilgan — to'g'ri markazga almashtiramiz
+        if o.get("demo") and o.get("track"):
+            for t in o["track"]:
+                if t["event"] == "Saralash markazida" and t.get("place") == "Toshkent saralash markazi":
+                    t["place"] = hub_of(o.get("receiver_region"))
+                    t["by"] = "Saralash xodimi"
+            # Yo'ldagi demo jo'natmalarning ~45% i hali saralash markazida tursin (markazlar sahifasi bo'sh qolmasin):
+            # avtomatik yozilgan oxirgi "Filialga yetib keldi" bosqichini olib tashlaymiz. Qo'lda qo'shilganlarga tegmaydi.
+            tr = o["track"]
+            if (o["status"] == "Yo'lda" and len(tr) >= 2 and tr[-1]["event"] == "Filialga yetib keldi"
+                    and tr[-1].get("note") == "Olib ketish uchun SMS yuborildi" and tr[-2]["event"] == "Saralash markazida"
+                    and tr[-2]["time"] >= (now - timedelta(days=7)).strftime("%Y-%m-%d %H:%M")
+                    and random.Random("hubstay-%s" % o["code"]).random() < 0.6):
+                tr.pop()
+            continue
         if not o.get("demo") or o.get("track"):
             continue
         rng = random.Random("track-%s" % o["code"])
         h = {x["status"]: x for x in o.get("history", [])}
         created = datetime.strptime(o["created"], "%Y-%m-%d %H:%M")
         recv = office(o)
-        hub = None if o.get("sender_region") == o.get("receiver_region") else "Toshkent saralash markazi"
+        hub = None if o.get("sender_region") == o.get("receiver_region") else hub_of(o.get("receiver_region"))
         ops_name = o.get("created_by", "")
         cname = couriers.get(o.get("courier_id"), "")
         tr = [{"event": "Qabul qilindi", "time": o["created"], "place": o.get("sender_branch", ""), "by": ops_name}]
@@ -321,8 +355,8 @@ def seed_tracks(db, now):
             span = max(0, (end - t_way).total_seconds() / 60)
             steps = []
             if hub:
-                steps.append(("Saralash markazida", hub, "Ombor xodimi", ""))
-            if "Yetkazildi" in h or span > 18 * 60:
+                steps.append(("Saralash markazida", hub, "Saralash xodimi", ""))
+            if "Yetkazildi" in h or (span > 18 * 60 and (not hub or span > 7 * 24 * 60 or rng.random() >= 0.6)):
                 recv_op = branch_ops.get(recv["code"], "Filial operatori") if recv else "Filial operatori"
                 steps.append(("Filialga yetib keldi", label(recv), recv_op, "Olib ketish uchun SMS yuborildi"))
                 if "Yetkazildi" in h and rng.random() < 0.35 and cname:

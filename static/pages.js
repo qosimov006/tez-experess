@@ -1802,3 +1802,57 @@ function renderLanding() {
 }
 
 window.renderLanding = renderLanding;
+
+// ================= Saralash markazlari =================
+// Har bir markaz: manzil, ish vaqti, xizmat qiladigan viloyatlar va hozir shu yerda turgan jo'natmalar.
+// Jo'natma bosilsa buyurtma oynasi ochiladi — u yerdan keyingi bosqich ("Filialga yetib keldi") qo'shiladi.
+function hoursAgo(t) {
+  const [d, tm] = String(t).split(' ');
+  const ms = Date.now() - new Date(d + 'T' + (tm || '00:00') + ':00').getTime();
+  const h = Math.floor(ms / 3600000);
+  return h < 1 ? 'hozirgina' : h < 24 ? `${h} soat` : `${Math.floor(h / 24)} kun`;
+}
+
+PAGES.hubs = async () => {
+  const hubs = await api('/hubs');
+  state.orders = hubs.flatMap(h => h.here);   // viewOrder shu ro'yxatdan topadi
+  const tot = hubs.reduce((a, h) => a + h.here_count, 0);
+  const today = hubs.reduce((a, h) => a + h.today, 0);
+  const week = hubs.reduce((a, h) => a + h.week, 0);
+  const card = h => {
+    const late = h.here.filter(o => (Date.now() - new Date(o.arrived.replace(' ', 'T') + ':00')) > 24 * 3600000).length;
+    const rows = h.here.map(o => `
+      <div class="hb-row" onclick="viewOrder(${o.id})">
+        <div class="hb-r-main"><span class="mono">${esc(o.code)}</span><span class="hb-to">→ ${esc(o.receiver_region || '')}${o.receiver_district ? ', ' + esc(o.receiver_district) : ''}</span></div>
+        <div class="hb-r-sub">${esc(o.receiver_name)} · ${esc(o.product || '')}${o.weight ? ' · ' + o.weight + ' kg' : ''}</div>
+        <span class="hb-age${(Date.now() - new Date(o.arrived.replace(' ', 'T') + ':00')) > 24 * 3600000 ? ' late' : ''}">${hoursAgo(o.arrived)}</span>
+      </div>`).join('');
+    return `
+    <div class="card hb-card">
+      <div class="hb-head">
+        <span class="hb-code">${esc(h.code)}</span>
+        <div class="hb-title"><b>${esc(h.name)}</b><div class="hb-addr">${DI.map || ''} ${esc(h.address)}</div></div>
+        <span class="badge ${h.hours === '24/7' ? 'green' : 'blue'}">${esc(h.hours)}</span>
+      </div>
+      <div class="hb-meta">
+        <span>${esc(h.phone || '')}</span>
+        <div class="hb-regs">${(h.regions || []).map(r => `<span class="hb-reg">${esc(r.replace(' viloyati', ''))}</span>`).join('')}</div>
+      </div>
+      <div class="hb-stats">
+        <div><b>${h.here_count}</b><span>Hozir markazda</span></div>
+        <div><b>${h.today}</b><span>Bugun o'tdi</span></div>
+        <div><b>${h.week}</b><span>7 kunda</span></div>
+        <div class="${late ? 'warn' : ''}"><b>${late}</b><span>1 kundan ortiq</span></div>
+      </div>
+      <div class="hb-list">${rows || '<div class="hb-empty">Hozir markazda jo\'natma yo\'q</div>'}</div>
+    </div>`;
+  };
+  return `
+    <div class="stats-row dash-stats">
+      <div class="stat"><div class="stat-top"><div class="stat-ic">${SVG('<path d="M3 21V8l9-5 9 5v13"/><path d="M7 21v-8h10v8"/><path d="M7 17h10"/>')}</div></div><div class="val">${hubs.length}</div><div class="lbl">Saralash markazlari</div></div>
+      <div class="stat y"><div class="stat-top"><div class="stat-ic">${DI.box || ''}</div></div><div class="val">${tot}</div><div class="lbl">Hozir markazlarda</div></div>
+      <div class="stat g"><div class="stat-top"><div class="stat-ic">${DI.ok || ''}</div></div><div class="val">${today}</div><div class="lbl">Bugun saralandi</div></div>
+      <div class="stat"><div class="stat-top"><div class="stat-ic">${DI.list || ''}</div></div><div class="val">${week}</div><div class="lbl">Oxirgi 7 kunda</div></div>
+    </div>
+    <div class="hb-grid" style="margin-top:16px">${hubs.map(card).join('')}</div>`;
+};
