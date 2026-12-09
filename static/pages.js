@@ -1868,21 +1868,48 @@ PAGES.hubs = async () => {
 };
 
 // ================= Saralash xodimi paneli =================
-// Saralash xodimi o'z markazida ishlaydi:
-//   1) "Kelayotgan" — filialdan jo'natilgan, markazga hali yetib kelmagan jo'natmalar → "Qabul qilish"
-//   2) "Markazda" — saralanayotgan jo'natmalar, viloyat bo'yicha guruhlangan → filialni tanlab "Jo'natish"
-//   3) "Bugun jo'natilgan" — bugun markazdan filiallarga chiqib ketganlar
-// Shtrix-kod maydoni: kodni skanerlash/yozish bilan qabul qilish yoki jo'natishga tez o'tish.
+// Saralash xodimi o'z markazida ishlaydi. Tablar:
+//   Kelayotgan — filialdan jo'natilgan, markazga hali kelmagan → "Qabul qilish"
+//   Markazda   — saralanayotganlar (viloyat bo'yicha): tarozida tortish, muammo yozish, to'g'ridan-to'g'ri jo'natish
+//   Qoplar     — bitta filialga ketadigan jo'natmalarni qopga yig'ish va muhrlash
+//   Reyslar    — mashina tanlab muhrlangan qoplarni yuklash, reys varaqasini chop etish, jo'natish
+//   Muammolar  — og'irlik farqi va shikastlangan / ho'l / manzili noaniq jo'natmalar
+//   Bugun jo'natilgan
+// Shtrix-kod maydoni: jo'natma kodi (qabul / qatorga o'tish) yoki qop kodi (Q-0001) — qop ochiladi.
+const minsAgo = t => (Date.now() - new Date(String(t).replace(' ', 'T') + ':00')) / 60000;
+
+// Jo'natma qatoridagi belgilar: qaysi qopda, og'irlik farqi, ochiq muammo.
+function soFlags(o) {
+  const wi = o.weight_issue && o.weight_issue.status === 'Ochiq';
+  const iss = (o.issues || []).filter(x => x.status === 'Ochiq').length;
+  return `${o.bag ? `<span class="badge blue">Qop ${esc(o.bag)}</span>` : ''}${wi ? `<span class="badge yellow">Og'irlik +${fmt(o.weight_issue.extra)} so'm</span>` : ''}${iss ? `<span class="badge red">Muammo${iss > 1 ? ' ×' + iss : ''}</span>` : ''}`;
+}
+
+const SO_SVG = {
+  truck: '<rect x="3" y="7" width="13" height="8" rx="1.5"/><path d="M16 9h3l2 4"/><circle cx="7.5" cy="18" r="2"/><circle cx="17.5" cy="18" r="2"/>',
+  out: '<path d="M14 14h7"/><path d="M18 11l3 3-3 3"/><path d="M3 21V8l9-5 9 5"/>',
+  warn: '<path d="M12 3l10 18H2L12 3z"/><path d="M12 10v4"/><path d="M12 17h.01"/>',
+  scale: '<path d="M12 3v18"/><path d="M5 7h14"/><path d="M5 7l-3 7a3 3 0 006 0L5 7zM19 7l-3 7a3 3 0 006 0l-3-7z"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/>',
+  print: '<rect x="5" y="9" width="14" height="7" rx="1"/><path d="M7 9V4h10v5"/><path d="M7 16v4h10v-4"/>',
+  scan: '<path d="M4 6v12M7 6v12M11 6v12M14 6v12M18 6v12M20 6v12"/>',
+};
+
 PAGES.sort = async () => {
   const d = await api('/sorter');
   state.sortData = d;
-  state.orders = [...d.incoming, ...d.here, ...d.sent];   // viewOrder shu ro'yxatdan topadi
+  state.orders = [...d.incoming, ...d.here, ...d.sent, ...d.issues];   // viewOrder shu ro'yxatdan topadi
+  if (!state.dict || !state.dict.branches) state.dict = await api('/dict');
+  const brs = state.dict.branches.filter(b => b.active !== false);
   const tab = state.sortTab || (d.incoming.length ? 'in' : 'here');
   const h = d.hub;
-  const late = d.here.filter(o => Date.now() - new Date(o.arrived.replace(' ', 'T') + ':00') > 24 * 3600000).length;
-  const brs = (await api('/dict').catch(() => state.dict || {})).branches || [];
-  state.dict = state.dict || { branches: brs };
+  const late = d.here.filter(o => minsAgo(o.arrived) > 24 * 60).length;
+  const openBags = d.bags.filter(b => b.status === 'Ochiq');
+  const sealed = d.bags.filter(b => b.status === 'Muhrlangan');
+  const loading = d.trips.filter(t => t.status === 'Yuklanmoqda');
+  const empty = t => `<div class="hb-empty">${t}</div>`;
 
+  // --- Kelayotgan ---
   const inRows = d.incoming.map(o => `
     <div class="so-row" id="so-${o.id}">
       <div class="so-main" onclick="viewOrder(${o.id})">
@@ -1892,33 +1919,108 @@ PAGES.sort = async () => {
       <button class="btn btn-primary btn-sm" onclick="sortAccept(${o.id}, this)">${DI.ok || ''} Qabul qilish</button>
     </div>`).join('');
 
-  // Markazdagilar: qabul qiluvchi viloyati bo'yicha guruh
+  // --- Markazda: viloyat bo'yicha guruh ---
   const groups = {};
   d.here.forEach(o => (groups[o.receiver_region || '—'] = groups[o.receiver_region || '—'] || []).push(o));
   const hereHtml = Object.keys(groups).sort().map(reg => {
-    const opts = brs.filter(b => b.active !== false && b.region === reg);
+    const opts = brs.filter(b => b.region === reg);
     const rows = groups[reg].map(o => {
       const sug = (o.suggest_branch || '').split(' ')[0];
-      const old = Date.now() - new Date(o.arrived.replace(' ', 'T') + ':00') > 24 * 3600000;
       return `
       <div class="so-row" id="so-${o.id}">
         <div class="so-main" onclick="viewOrder(${o.id})">
           <div class="so-l1"><span class="mono">${esc(o.code)}</span><span class="so-route">${esc(o.receiver_district || o.receiver_region || '')}</span>
-            <span class="hb-age${old ? ' late' : ''}" style="position:static;transform:none">${hoursAgo(o.arrived)}</span></div>
-          <div class="so-l2">${esc(o.receiver_name)} · ${esc(o.product || '')}${o.weight ? ' · ' + o.weight + ' kg' : ''}</div>
+            <span class="hb-age${minsAgo(o.arrived) > 1440 ? ' late' : ''}" style="position:static;transform:none">${hoursAgo(o.arrived)}</span>${soFlags(o)}</div>
+          <div class="so-l2">${esc(o.receiver_name)} · ${esc(o.product || '')}${o.weight ? ' · ' + o.weight + ' kg' : ''}${o.hub_weight ? ' · tarozida ' + o.hub_weight.actual + ' kg' : ''}</div>
         </div>
-        <select class="so-sel" id="sd-${o.id}" onclick="event.stopPropagation()">
-          ${(opts.length ? opts : brs).map(b => `<option value="${esc(b.code)}"${b.code === sug ? ' selected' : ''}>${esc(b.code)} - ${esc(b.name)}</option>`).join('')}
-        </select>
-        <button class="btn btn-green btn-sm" onclick="sortDispatch(${o.id}, this)">Jo'natish →</button>
+        <div class="so-acts">
+          <button class="btn btn-outline btn-sm" title="Tarozida tortish" onclick="soWeigh(${o.id})">${SVG(SO_SVG.scale)} Tortish</button>
+          <button class="btn btn-outline btn-sm so-warn" title="Muammo qayd etish" onclick="soIssue(${o.id})">${SVG(SO_SVG.warn)} Muammo</button>
+          ${o.bag ? '' : `<select class="so-sel" id="sd-${o.id}" onclick="event.stopPropagation()">
+            ${(opts.length ? opts : brs).map(b => `<option value="${esc(b.code)}"${b.code === sug ? ' selected' : ''}>${esc(b.code)} - ${esc(b.name)}</option>`).join('')}
+          </select>
+          <button class="btn btn-green btn-sm" onclick="sortDispatch(${o.id}, this)">Jo'natish →</button>`}
+        </div>
       </div>`;
     }).join('');
     return `<div class="so-group">
       <div class="so-gh"><b>${esc(reg)}</b><span class="badge gray">${groups[reg].length}</span>
-        <button class="btn btn-outline btn-sm" onclick="sortDispatchGroup(${JSON.stringify(groups[reg].map(o => o.id))}, this)">Guruhni jo'natish</button></div>
+        <button class="btn btn-outline btn-sm" onclick="sortDispatchGroup(${JSON.stringify(groups[reg].filter(o => !o.bag).map(o => o.id))}, this)">Guruhni jo'natish</button></div>
       ${rows}</div>`;
   }).join('');
 
+  // --- Qoplar ---
+  const needBranches = {};
+  d.here.filter(o => !o.bag).forEach(o => { const c = (o.suggest_branch || '').split(' ')[0]; if (c) needBranches[c] = (needBranches[c] || 0) + 1; });
+  const branchOpts = [...brs].sort((a, b) => (needBranches[b.code] || 0) - (needBranches[a.code] || 0) || a.code.localeCompare(b.code))
+    .map(b => `<option value="${esc(b.code)}">${esc(b.code)} - ${esc(b.name)}${needBranches[b.code] ? ` (${needBranches[b.code]} ta kutmoqda)` : ''}</option>`).join('');
+  const bagCard = b => {
+    const cand = b.status === 'Ochiq' ? d.here.filter(o => !o.bag && (o.suggest_branch || '').startsWith(b.branch + ' ')) : [];
+    const items = b.items.map(i => `<div class="bg-item"><span class="mono" onclick="viewOrder(${i.id})">${esc(i.code)}</span><span>${esc(i.receiver_name)} · ${esc(i.receiver_district || '')}</span><span class="bg-w">${i.weight || 0} kg</span>
+      ${b.status === 'Ochiq' ? `<button class="bg-x" title="Qopdan olish" onclick="soBagRemove(${b.id}, ${i.id})">&times;</button>` : ''}</div>`).join('');
+    const stc = { 'Ochiq': 'yellow', 'Muhrlangan': 'blue', "Jo'natildi": 'purple', 'Qabul qilindi': 'green' }[b.status] || 'gray';
+    return `<div class="bg-card bg-${b.status === 'Ochiq' ? 'open' : 'done'}">
+      <div class="bg-head">
+        <span class="bg-code">${esc(b.code)}</span>
+        <div class="bg-t"><b>→ ${esc(b.branch_label)}</b><div class="so-l2">${b.items.length} ta jo'natma · ${b.weight} kg${b.trip ? ' · reys ' + esc(b.trip) : ''}${b.sealed_at ? ' · muhrlangan ' + esc(b.sealed_at.slice(11)) : ''}</div></div>
+        <span class="badge ${stc}">${esc(b.status)}</span>
+      </div>
+      ${b.status === 'Ochiq' ? `<div class="bg-add"><input id="bga-${b.id}" placeholder="Jo'natma kodini skanerlang va Enter" onkeydown="if(event.key==='Enter')soBagAdd(${b.id})">
+        <button class="btn btn-outline btn-sm" onclick="soBagAdd(${b.id})">Qo'shish</button></div>
+        ${cand.length ? `<div class="bg-cand"><span>Shu filialga kutayotganlar:</span>${cand.map(o => `<button class="bg-chip" onclick="soBagAdd(${b.id}, ${o.id})">+ ${esc(o.code)}</button>`).join('')}
+          ${cand.length > 1 ? `<button class="bg-chip all" onclick="soBagAddAll(${b.id}, ${JSON.stringify(cand.map(o => o.id))})">Hammasini solish (${cand.length})</button>` : ''}</div>` : ''}` : ''}
+      <div class="bg-items">${items || `<div class="hb-empty" style="padding:10px">Qop bo'sh</div>`}</div>
+      ${b.status === 'Ochiq' ? `<div class="bg-foot"><button class="btn btn-primary btn-sm" onclick="soBagSeal(${b.id}, this)"${b.items.length ? '' : ' disabled'}>${SVG(SO_SVG.lock)} Muhrlash</button></div>` : ''}
+    </div>`;
+  };
+  const bagsHtml = `
+    <div class="so-new"><span>Yangi qop:</span><select id="bg-branch">${branchOpts}</select>
+      <button class="btn btn-primary btn-sm" onclick="soBagNew(this)">+ Qop ochish</button></div>
+    <div class="bg-grid">${d.bags.map(bagCard).join('') || empty("Hali qop yo'q — filialni tanlab yangi qop oching")}</div>`;
+
+  // --- Reyslar ---
+  const freeSealed = sealed.filter(b => !d.trips.some(t => t.status === 'Yuklanmoqda' && t.bags.includes(b.id)));
+  const tripCard = t => {
+    const stc = { 'Yuklanmoqda': 'yellow', "Yo'lda": 'purple', 'Yetib keldi': 'green' }[t.status] || 'gray';
+    const bagsList = t.bag_items.map(b => `<div class="bg-item"><span class="mono">${esc(b.code)}</span><span>→ ${esc(b.branch_label)} · ${b.items.length} ta</span><span class="bg-w">${b.weight} kg</span>
+      ${t.status === 'Yuklanmoqda' ? `<button class="bg-x" title="Reysdan olish" onclick="soTripBag(${t.id}, ${b.id}, 'unload')">&times;</button>` : `<span class="badge ${b.status === 'Qabul qilindi' ? 'green' : 'gray'}">${esc(b.status)}</span>`}</div>`).join('');
+    const cap = (d.vehicles.find(v => v.id === t.vehicle_id) || {}).capacity_kg;
+    return `<div class="bg-card">
+      <div class="bg-head">
+        <span class="bg-code tr">${esc(t.code)}</span>
+        <div class="bg-t"><b>${esc(t.vehicle)}</b><div class="so-l2">Haydovchi: ${esc(t.driver || '—')}${t.driver_phone ? ' · ' + esc(fmtPhone(t.driver_phone)) : ''}</div></div>
+        <span class="badge ${stc}">${esc(t.status)}</span>
+      </div>
+      <div class="tr-stats"><span><b>${t.bags.length}</b> qop</span><span><b>${t.orders_count}</b> jo'natma</span><span><b>${t.weight}</b>${cap ? ' / ' + cap : ''} kg</span>
+        ${t.departed_at ? `<span>Jo'nadi: <b>${esc(uzDate(t.departed_at, true))}</b></span>` : ''}${t.status !== 'Yuklanmoqda' ? `<span>Qabul: <b>${t.received}/${t.bags.length}</b></span>` : ''}</div>
+      ${t.status === 'Yuklanmoqda' ? `<div class="bg-add"><select id="trb-${t.id}">${freeSealed.map(b => `<option value="${b.id}">${esc(b.code)} → ${esc(b.branch_label)} (${b.items.length} ta)</option>`).join('') || `<option value="">Muhrlangan qop yo'q</option>`}</select>
+        <button class="btn btn-outline btn-sm" onclick="soTripBag(${t.id}, document.getElementById('trb-${t.id}').value, 'load')"${freeSealed.length ? '' : ' disabled'}>Yuklash</button></div>` : ''}
+      <div class="bg-items">${bagsList || '<div class="hb-empty" style="padding:10px">Reysga qop yuklanmagan</div>'}</div>
+      <div class="bg-foot">
+        <button class="btn btn-outline btn-sm" onclick="soPrintTrip(${t.id})"${t.bags.length ? '' : ' disabled'}>${SVG(SO_SVG.print)} Reys varaqasi</button>
+        ${t.status === 'Yuklanmoqda' ? `<button class="btn btn-green btn-sm" onclick="soTripDepart(${t.id}, this)"${t.bags.length ? '' : ' disabled'}>Reysni jo'natish →</button>` : ''}
+      </div>
+    </div>`;
+  };
+  const tripsHtml = `
+    <div class="so-new"><span>Yangi reys:</span><select id="tr-veh">${d.vehicles.map(v => `<option value="${v.id}">${esc(v.label)}${v.driver ? ' — ' + esc(v.driver) : ''}${v.capacity_kg ? ' (' + v.capacity_kg + ' kg)' : ''}</option>`).join('')}</select>
+      <button class="btn btn-primary btn-sm" onclick="soTripNew(this)">+ Reys ochish</button></div>
+    <div class="bg-grid">${d.trips.slice().reverse().map(tripCard).join('') || empty("Hali reys yo'q — mashinani tanlab reys oching, keyin muhrlangan qoplarni yuklang")}</div>`;
+
+  // --- Muammolar ---
+  const issuesHtml = d.issues.map(o => {
+    const wi = o.weight_issue && o.weight_issue.status === 'Ochiq' ? o.weight_issue : null;
+    const lines = [
+      wi ? `<div class="is-line"><span class="badge yellow">Og'irlik farqi</span> E'lon: <b>${wi.declared} kg</b>, tarozida: <b>${wi.actual} kg</b> · qo'shimcha to'lov <b>${fmt(wi.extra)} so'm</b><span class="so-l2"> · ${esc(wi.by)}, ${esc(uzDate(wi.time, true))}</span></div>` : '',
+      ...(o.issues || []).filter(x => x.status === 'Ochiq').map(x => `<div class="is-line"><span class="badge red">${esc(x.type)}</span> ${esc(x.note || '')}<span class="so-l2"> · ${esc(x.by)}, ${esc(uzDate(x.time, true))}</span>
+        ${x.has_image ? `<button class="bg-chip" onclick="soShowImage(${o.id}, ${x.n})">Rasm</button>` : ''}</div>`),
+    ].join('');
+    return `<div class="so-row is-row"><div class="so-main">
+      <div class="so-l1" onclick="viewOrder(${o.id})"><span class="mono">${esc(o.code)}</span><span class="so-route">${esc(o.receiver_name)} → ${esc(o.receiver_region || '')}</span>${badgeFor(o.status)}</div>
+      ${lines}</div></div>`;
+  }).join('');
+
+  // --- Bugun jo'natilgan ---
   const sentRows = d.sent.map(o => `
     <div class="so-row" onclick="viewOrder(${o.id})" style="cursor:pointer">
       <div class="so-main">
@@ -1928,7 +2030,17 @@ PAGES.sort = async () => {
       <span class="so-time">${esc((o.sent_at || '').slice(11))}</span>
     </div>`).join('');
 
-  const empty = t => `<div class="hb-empty">${t}</div>`;
+  const T = (k, l, n, warn) => `<button class="${tab === k ? 'on' : ''}${warn && n ? ' warn' : ''}" onclick="state.sortTab='${k}';renderPage()">${l} <span>${n}</span></button>`;
+  const body = {
+    in: (d.stale ? `<div class="so-stale">${SVG(SO_SVG.warn)} Yana <b>${d.stale} ta</b> jo'natma 3 kundan beri yo'lda, markazga yetib kelmagan — admin bilan tekshiring</div>` : '')
+      + (d.incoming.length ? `<div class="so-bulk"><span>Filiallardan markazga yo'lda: ${d.incoming.length} ta</span><button class="btn btn-outline btn-sm" onclick="sortAcceptAll(this)">Hammasini qabul qilish</button></div>${inRows}` : empty("Hozir markazga kelayotgan jo'natma yo'q")),
+    here: hereHtml || empty("Markazda saralanadigan jo'natma yo'q"),
+    bags: bagsHtml,
+    trips: tripsHtml,
+    issues: issuesHtml || empty("Ochiq muammo yo'q"),
+    sent: sentRows || empty("Bugun hali jo'natilmagan"),
+  }[tab];
+
   return `
     <div class="card so-hero">
       <div class="hb-head">
@@ -1938,42 +2050,44 @@ PAGES.sort = async () => {
       </div>
       <div class="hb-regs" style="margin-top:10px">${(h.regions || []).map(r => `<span class="hb-reg">${esc(r)}</span>`).join('')}</div>
     </div>
-    <div class="stats-row dash-stats" style="margin-top:16px">
-      <div class="stat y"><div class="stat-top"><div class="stat-ic">${SVG('<rect x="3" y="7" width="13" height="8" rx="1.5"/><path d="M16 9h3l2 4"/><circle cx="7.5" cy="18" r="2"/><circle cx="17.5" cy="18" r="2"/>')}</div></div><div class="val">${d.incoming.length}</div><div class="lbl">Kelayotgan</div></div>
-      <div class="stat"><div class="stat-top"><div class="stat-ic">${DI.box || ''}</div></div><div class="val">${d.here.length}</div><div class="lbl">Markazda</div></div>
+    <div class="stats-row dash-stats so-stats" style="margin-top:16px">
+      <div class="stat y"><div class="stat-top"><div class="stat-ic">${SVG(SO_SVG.truck)}</div></div><div class="val">${d.incoming.length}</div><div class="lbl">Kelayotgan</div></div>
+      <div class="stat"><div class="stat-top"><div class="stat-ic">${DI.box || ''}</div></div><div class="val">${d.here.length}</div><div class="lbl">Markazda${late ? ` · ${late} ta 1 kundan ortiq` : ''}</div></div>
       <div class="stat g"><div class="stat-top"><div class="stat-ic">${DI.ok || ''}</div></div><div class="val">${d.accepted_today}</div><div class="lbl">Bugun qabul qilindi</div></div>
-      <div class="stat"><div class="stat-top"><div class="stat-ic">${SVG('<path d="M14 14h7"/><path d="M18 11l3 3-3 3"/><path d="M3 21V8l9-5 9 5"/>')}</div></div><div class="val">${d.sent.length}</div><div class="lbl">Bugun jo'natildi</div></div>
-      <div class="stat ${late ? 'r' : ''}"><div class="stat-top"><div class="stat-ic">${SVG('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>')}</div></div><div class="val">${late}</div><div class="lbl">1 kundan ortiq turibdi</div></div>
+      <div class="stat"><div class="stat-top"><div class="stat-ic">${SVG(SO_SVG.out)}</div></div><div class="val">${d.sent.length}</div><div class="lbl">Bugun jo'natildi</div></div>
+      <div class="stat ${d.issues.length ? 'r' : ''}"><div class="stat-top"><div class="stat-ic">${SVG(SO_SVG.warn)}</div></div><div class="val">${d.issues.length}</div><div class="lbl">Ochiq muammolar</div></div>
     </div>
     <div class="card" style="margin-top:16px">
       <div class="so-scan">
-        ${SVG('<path d="M4 6v12M7 6v12M11 6v12M14 6v12M18 6v12M20 6v12"/>')}
-        <input id="so-code" placeholder="Shtrix-kod yoki TEZ-kodni skanerlang / yozing va Enter bosing" onkeydown="if(event.key==='Enter')sortScan()">
+        ${SVG(SO_SVG.scan)}
+        <input id="so-code" placeholder="Jo'natma yoki qop kodini (Q-0001) skanerlang / yozing va Enter bosing" onkeydown="if(event.key==='Enter')sortScan()">
         <button class="btn btn-primary" onclick="sortScan()">Topish</button>
       </div>
       <div class="so-tabs">
-        <button class="${tab === 'in' ? 'on' : ''}" onclick="state.sortTab='in';renderPage()">Kelayotgan <span>${d.incoming.length}</span></button>
-        <button class="${tab === 'here' ? 'on' : ''}" onclick="state.sortTab='here';renderPage()">Markazda <span>${d.here.length}</span></button>
-        <button class="${tab === 'sent' ? 'on' : ''}" onclick="state.sortTab='sent';renderPage()">Bugun jo'natilgan <span>${d.sent.length}</span></button>
+        ${T('in', 'Kelayotgan', d.incoming.length)}
+        ${T('here', 'Markazda', d.here.length)}
+        ${T('bags', 'Qoplar', openBags.length + sealed.length)}
+        ${T('trips', 'Reyslar', loading.length)}
+        ${T('issues', 'Muammolar', d.issues.length, true)}
+        ${T('sent', "Bugun jo'natilgan", d.sent.length)}
       </div>
-      <div class="so-body">
-        ${tab === 'in' && d.stale ? `<div class="so-stale">${SVG('<path d="M12 3l10 18H2L12 3z"/><path d="M12 10v4"/><path d="M12 17h.01"/>')} Yana <b>${d.stale} ta</b> jo'natma 3 kundan beri yo'lda, markazga yetib kelmagan — admin bilan tekshiring</div>` : ''}
-        ${tab === 'in' ? (d.incoming.length ? `<div class="so-bulk"><span>Filiallardan markazga yo'lda: ${d.incoming.length} ta</span>
-            <button class="btn btn-outline btn-sm" onclick="sortAcceptAll(this)">Hammasini qabul qilish</button></div>${inRows}` : empty("Hozir markazga kelayotgan jo'natma yo'q"))
-        : tab === 'here' ? (hereHtml || empty("Markazda saralanadigan jo'natma yo'q"))
-        : (sentRows || empty("Bugun hali jo'natilmagan"))}
-      </div>
+      <div class="so-body">${body}</div>
     </div>`;
 };
 
-// Jo'natmani markazga qabul qiladi ("Saralash markazida" bosqichi).
-async function sortAccept(id, btn) {
+// So'rov yuboradi; xatoda xabar chiqaradi. Muvaffaqiyatda natijani, xatoda null qaytaradi.
+async function soPost(path, body, okMsg, btn) {
   if (btn) btn.disabled = true;
   try {
-    await api('/orders/' + id + '/track', { method: 'POST', body: JSON.stringify({ event: 'Saralash markazida' }) });
-    toast('Markazga qabul qilindi', 'success');
-    renderPage();
-  } catch (e) { if (btn) btn.disabled = false; toast(e.message, 'error'); }
+    const r = await api(path, { method: 'POST', body: JSON.stringify(body || {}) });
+    if (okMsg) toast(okMsg, 'success');
+    return r;
+  } catch (e) { if (btn) btn.disabled = false; toast(e.message, 'error'); return null; }
+}
+
+// Jo'natmani markazga qabul qiladi ("Saralash markazida" bosqichi).
+async function sortAccept(id, btn) {
+  if (await soPost('/orders/' + id + '/track', { event: 'Saralash markazida' }, 'Markazga qabul qilindi', btn)) renderPage();
 }
 
 // Kelayotganlarning hammasini qabul qiladi.
@@ -1982,28 +2096,24 @@ async function sortAcceptAll(btn) {
   if (!confirm(`${ids.length} ta jo'natmani markazga qabul qilasizmi?`)) return;
   btn.disabled = true;
   let ok = 0;
-  for (const id of ids) {
-    try { await api('/orders/' + id + '/track', { method: 'POST', body: JSON.stringify({ event: 'Saralash markazida' }) }); ok++; } catch (e) { /* keyingisiga o'tamiz */ }
-  }
+  for (const id of ids) if (await soPost('/orders/' + id + '/track', { event: 'Saralash markazida' })) ok++;
   toast(`${ok} ta jo'natma qabul qilindi`, 'success');
   state.sortTab = 'here';
   renderPage();
 }
 
-// Jo'natmani tanlangan filialga jo'natadi ("Markazdan jo'natildi" bosqichi).
+// Jo'natmani qopsiz, to'g'ridan-to'g'ri tanlangan filialga jo'natadi ("Markazdan jo'natildi").
 async function sortDispatch(id, btn, silent) {
   const branch = document.getElementById('sd-' + id)?.value;
   if (!branch) return toast('Filialni tanlang', 'error');
-  if (btn) btn.disabled = true;
-  try {
-    await api('/orders/' + id + '/track', { method: 'POST', body: JSON.stringify({ event: "Markazdan jo'natildi", branch }) });
-    if (!silent) { toast("Filialga jo'natildi", 'success'); renderPage(); }
-    return true;
-  } catch (e) { if (btn) btn.disabled = false; toast(e.message, 'error'); return false; }
+  const r = await soPost('/orders/' + id + '/track', { event: "Markazdan jo'natildi", branch }, silent ? '' : "Filialga jo'natildi", btn);
+  if (r && !silent) renderPage();
+  return !!r;
 }
 
-// Bir viloyatga boradigan hamma jo'natmalarni (har biri o'z tanlangan filialiga) jo'natadi.
+// Bir viloyatga boradigan (qopga solinmagan) jo'natmalarni jo'natadi.
 async function sortDispatchGroup(ids, btn) {
+  if (!ids.length) return toast("Hammasi qoplarda — qoplarni reys orqali jo'nating", 'error');
   if (!confirm(`${ids.length} ta jo'natmani filiallarga jo'natasizmi?`)) return;
   btn.disabled = true;
   let ok = 0;
@@ -2012,27 +2122,204 @@ async function sortDispatchGroup(ids, btn) {
   renderPage();
 }
 
-// Shtrix-kod / kod bo'yicha topadi: kelayotgan bo'lsa qabul qiladi, markazda bo'lsa o'sha qatorga olib boradi.
+// --- Qoplar: ochish, jo'natma solish/olish, muhrlash ---
+async function soBagNew(btn) {
+  const b = await soPost('/bags', { branch: document.getElementById('bg-branch').value }, '', btn);
+  if (b) { toast(`${b.code} qopi ochildi → ${b.branch_label}`, 'success'); renderPage(); }
+}
+async function soBagAdd(bagId, orderId) {
+  const inp = document.getElementById('bga-' + bagId);
+  const body = orderId ? { order_id: orderId } : { code: (inp?.value || '').trim() };
+  if (!orderId && !body.code) return;
+  const b = await soPost('/bags/' + bagId + '/add', body, '');
+  if (b) { toast(`Qopga solindi (${b.items.length} ta)`, 'success'); await renderPage(); document.getElementById('bga-' + bagId)?.focus(); }
+  else if (inp) inp.select();
+}
+async function soBagAddAll(bagId, ids) {
+  let ok = 0;
+  for (const id of ids) if (await soPost('/bags/' + bagId + '/add', { order_id: id })) ok++;
+  toast(`${ok} ta jo'natma qopga solindi`, 'success');
+  renderPage();
+}
+async function soBagRemove(bagId, orderId) {
+  if (await soPost('/bags/' + bagId + '/remove', { order_id: orderId }, 'Qopdan olindi')) renderPage();
+}
+async function soBagSeal(bagId, btn) {
+  if (!confirm("Qopni muhrlaysizmi? Muhrlangandan keyin ichiga qo'shib bo'lmaydi.")) return;
+  if (await soPost('/bags/' + bagId + '/seal', {}, 'Qop muhrlandi — endi reysga yuklash mumkin', btn)) renderPage();
+}
+
+// --- Reyslar: ochish, qop yuklash/olish, jo'natish ---
+async function soTripNew(btn) {
+  const t = await soPost('/trips', { vehicle_id: +document.getElementById('tr-veh').value }, '', btn);
+  if (t) { toast(`${t.code} reysi ochildi`, 'success'); state.sortTab = 'trips'; renderPage(); }
+}
+async function soTripBag(tripId, bagId, act) {
+  if (!bagId) return toast('Qopni tanlang', 'error');
+  if (await soPost('/trips/' + tripId + '/' + act, { bag_id: +bagId }, act === 'load' ? 'Qop reysga yuklandi' : 'Qop reysdan olindi')) renderPage();
+}
+async function soTripDepart(tripId, btn) {
+  const t = state.sortData.trips.find(x => x.id === tripId);
+  if (!confirm(`${t.code} reysini jo'natasizmi? ${t.bags.length} qop, ${t.orders_count} ta jo'natma filiallarga yo'lga chiqadi.`)) return;
+  if (await soPost('/trips/' + tripId + '/depart', {}, "Reys jo'natildi", btn)) renderPage();
+}
+
+// Reys varaqasi: haydovchi uchun qoplar va ichidagi jo'natmalar ro'yxati, imzo joylari bilan (chop etish).
+function soPrintTrip(tripId) {
+  const t = state.sortData.trips.find(x => x.id === tripId);
+  if (!t) return;
+  const h = state.sortData.hub;
+  const rows = t.bag_items.map(b => `
+    <tr class="bag"><td colspan="5"><b>${esc(b.code)}</b> → ${esc(b.branch_label)} · ${b.items.length} ta · ${b.weight} kg</td></tr>
+    ${b.items.map((i, k) => `<tr><td>${k + 1}</td><td>${esc(i.code)}</td><td>${esc(i.barcode)}</td><td>${esc(i.receiver_name)}, ${esc(i.receiver_district || '')}</td><td>${i.weight || 0} kg</td></tr>`).join('')}`).join('');
+  const w = window.open('', '_blank', 'width=900,height=700');
+  if (!w) return toast("Brauzer yangi oynani to'sdi — ruxsat bering", 'error');
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Reys varaqasi ${esc(t.code)}</title>
+    <style>body{font-family:Arial,sans-serif;font-size:12px;margin:24px;color:#111}h1{font-size:20px;margin:0 0 4px}
+    .meta{display:grid;grid-template-columns:1fr 1fr;gap:4px 24px;margin:12px 0 16px}table{width:100%;border-collapse:collapse}
+    td,th{border:1px solid #999;padding:5px 7px;text-align:left}th{background:#eee}tr.bag td{background:#f3f4f6}
+    .sign{display:grid;grid-template-columns:1fr 1fr 1fr;gap:24px;margin-top:40px}.sign div{border-top:1px solid #111;padding-top:4px}</style></head>
+    <body><h1>REYS VARAQASI ${esc(t.code)}</h1><div>TezExpress · ${esc(h.label)} · ${esc(h.address || '')}</div>
+    <div class="meta"><div>Mashina: <b>${esc(t.vehicle)}</b></div><div>Haydovchi: <b>${esc(t.driver || '—')}</b> ${esc(t.driver_phone || '')}</div>
+    <div>Qoplar: <b>${t.bags.length}</b> · Jo'natmalar: <b>${t.orders_count}</b> · Og'irlik: <b>${t.weight} kg</b></div>
+    <div>Holat: <b>${esc(t.status)}</b>${t.departed_at ? " · jo'nadi " + esc(t.departed_at) : ''} · tuzdi: ${esc(t.by || '')}</div></div>
+    <table><thead><tr><th>№</th><th>Kod</th><th>Shtrix-kod</th><th>Qabul qiluvchi</th><th>Og'irlik</th></tr></thead><tbody>${rows}</tbody></table>
+    <div class="sign"><div>Saralash xodimi</div><div>Haydovchi</div><div>Qabul qilgan filial</div></div>
+    <script>window.onload=()=>window.print()<\/script></body></html>`);
+  w.document.close();
+}
+
+// --- Tarozi: qayta tortish; farq bo'lsa server qo'shimcha to'lovni hisoblaydi ---
+function soWeigh(id) {
+  const o = state.orders.find(x => x.id === id);
+  showModal(`<h3>Tarozida tortish — ${esc(o.code)}</h3>
+    <p style="font-size:13px;color:var(--ink3);margin-bottom:12px">Operator yozgan og'irlik: <b>${o.weight} kg</b>. 200 g yoki 10% dan ortiq farq bo'lsa qo'shimcha to'lov hisoblanadi.</p>
+    <div class="form-row"><label>Tarozidagi og'irlik (kg)</label><input id="wg-kg" type="number" step="0.01" min="0.01" value="${o.weight || ''}" onkeydown="if(event.key==='Enter')soWeighSave(${id})"></div>
+    <div class="modal-actions"><button class="btn btn-outline" onclick="closeModal()">Bekor</button>
+      <button class="btn btn-primary" id="wg-btn" onclick="soWeighSave(${id})">Saqlash</button></div>`);
+  setTimeout(() => { const i = document.getElementById('wg-kg'); if (i) { i.focus(); i.select(); } }, 50);
+}
+async function soWeighSave(id) {
+  const kg = parseFloat(document.getElementById('wg-kg').value);
+  if (!(kg > 0)) return toast("Og'irlikni kiriting", 'error');
+  const o = await soPost('/orders/' + id + '/weigh', { weight: kg }, '', document.getElementById('wg-btn'));
+  if (!o) return;
+  closeModal();
+  const wi = o.weight_issue && o.weight_issue.status === 'Ochiq' && o.weight_issue.actual === kg;
+  toast(wi ? `Og'irlik farqi: ${o.weight_issue.declared} → ${kg} kg, qo'shimcha ${fmt(o.weight_issue.extra)} so'm` : "Og'irlik mos — yozib qo'yildi", wi ? 'error' : 'success');
+  renderPage();
+}
+
+// --- Muammo qayd etish (turi, izoh, ixtiyoriy rasm) ---
+let _issueImg = null;
+function soIssue(id) {
+  const o = state.orders.find(x => x.id === id);
+  _issueImg = null;
+  const types = state.sortData?.issue_types || ["Qadoq yirtilgan", "Ho'l bo'lgan", "Shikastlangan", "Manzil noaniq", "Og'irlik mos emas", "Boshqa"];
+  showModal(`<h3>Muammo qayd etish — ${esc(o.code)}</h3>
+    <div class="form-row"><label>Muammo turi</label><div class="is-types">${types.map((t, i) => `<label class="is-type"><input type="radio" name="is-t" value="${esc(t)}"${i === 0 ? ' checked' : ''}> ${esc(t)}</label>`).join('')}</div></div>
+    <div class="form-row"><label>Izoh</label><input id="is-note" placeholder="Masalan: qutining burchagi ezilgan"></div>
+    <div class="form-row"><label>Rasm (ixtiyoriy)</label><input type="file" id="is-img" accept="image/*" capture="environment" onchange="soIssueImg(event)">
+      <img id="is-prev" style="max-width:100%;max-height:160px;margin-top:8px;border-radius:10px;display:none"></div>
+    <div class="modal-actions"><button class="btn btn-outline" onclick="closeModal()">Bekor</button>
+      <button class="btn btn-red" id="is-btn" onclick="soIssueSave(${id})">Qayd etish</button></div>`);
+}
+function soIssueImg(e) {
+  const f = e.target.files[0];
+  if (!f) return;
+  if (f.size > 3 * 1024 * 1024) return toast('Rasm 3 MB dan katta', 'error');
+  const r = new FileReader();
+  r.onload = () => { _issueImg = r.result; const p = document.getElementById('is-prev'); p.src = _issueImg; p.style.display = 'block'; };
+  r.readAsDataURL(f);
+}
+async function soIssueSave(id) {
+  const body = { type: document.querySelector('input[name="is-t"]:checked')?.value, note: document.getElementById('is-note').value.trim() };
+  if (_issueImg) body.image = _issueImg;
+  if (await soPost('/orders/' + id + '/issue', body, "Muammo qayd etildi — admin va filial xabardor bo'ladi", document.getElementById('is-btn'))) {
+    closeModal(); _issueImg = null; renderPage();
+  }
+}
+async function soShowImage(id, n) {
+  try {
+    const r = await api('/orders/' + id + '/issue?n=' + n);
+    showModal(`<h3>Muammo rasmi</h3><img src="${r.image}" style="max-width:100%;border-radius:10px"><div class="modal-actions"><button class="btn btn-outline" onclick="closeModal()">Yopish</button></div>`);
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+// Shtrix-kod / kod: qop kodi bo'lsa qoplar tabi; kelayotgan jo'natma bo'lsa qabul; markazda bo'lsa qatoriga o'tadi.
 async function sortScan() {
   const raw = document.getElementById('so-code').value.trim().toUpperCase();
   if (!raw) return;
   const d = state.sortData;
+  document.getElementById('so-code').value = '';
+  const bag = d.bags.find(b => b.code === raw || (/^Q-?\d+$/.test(raw) && b.code === 'Q-' + raw.replace(/^Q-?/, '').padStart(4, '0')));
+  if (bag) {
+    state.sortTab = 'bags';
+    await renderPage();
+    document.getElementById('bga-' + bag.id)?.focus();
+    return toast(`${bag.code} qopi: ${bag.items.length} ta jo'natma, ${bag.status.toLowerCase()}`, 'success');
+  }
   const m = o => o.code === raw || o.barcode === raw.replace(/\s/g, '') || o.code === 'TEZ-' + raw.padStart(5, '0');
   const inc = d.incoming.find(m), here = d.here.find(m), sent = d.sent.find(m);
-  document.getElementById('so-code').value = '';
   if (inc) return sortAccept(inc.id);
   if (here) {
     state.sortTab = 'here';
     await renderPage();
     const row = document.getElementById('so-' + here.id);
-    if (row) { row.scrollIntoView({ block: 'center' }); row.classList.add('so-hit'); document.getElementById('sd-' + here.id)?.focus(); }
-    return toast(`${here.code} markazda — filialni tanlab jo'nating`, 'success');
+    if (row) { row.scrollIntoView({ block: 'center' }); row.classList.add('so-hit'); }
+    return toast(`${here.code} markazda${here.bag ? ' — ' + here.bag + ' qopida' : " — qopga soling yoki jo'nating"}`, 'success');
   }
   if (sent) return toast(`${sent.code} bugun ${sent.sent_to} ga jo'natilgan`, 'success');
-  toast("Bu jo'natma markazingiz ro'yxatida yo'q", 'error');
+  toast("Bu kod markazingiz ro'yxatida yo'q", 'error');
 }
-window.sortAccept = sortAccept;
-window.sortAcceptAll = sortAcceptAll;
-window.sortDispatch = sortDispatch;
-window.sortDispatchGroup = sortDispatchGroup;
-window.sortScan = sortScan;
+Object.assign(window, { sortAccept, sortAcceptAll, sortDispatch, sortDispatchGroup, sortScan, soBagNew, soBagAdd, soBagAddAll,
+  soBagRemove, soBagSeal, soTripNew, soTripBag, soTripDepart, soPrintTrip, soWeigh, soWeighSave, soIssue, soIssueImg, soIssueSave, soShowImage });
+
+// ================= Filialga kelayotgan qoplar (operator / menejer) =================
+// Saralash markazidan reys bilan kelayotgan qoplar. Qop qabul qilinganda ichidagi hamma jo'natma
+// "Filialga yetib keldi" bo'ladi. Qop kodini skanerlab ham qabul qilish mumkin.
+PAGES['bags-in'] = async () => {
+  const list = await api('/bags/incoming');
+  state.bagsIn = list;
+  const wait = list.filter(b => b.status === "Jo'natildi");
+  const done = list.filter(b => b.status === 'Qabul qilindi');
+  const card = b => `
+    <div class="bg-card ${b.status === "Jo'natildi" ? 'bg-open' : 'bg-done'}">
+      <div class="bg-head">
+        <span class="bg-code">${esc(b.code)}</span>
+        <div class="bg-t"><b>${esc(b.hub_label)} → ${esc(b.branch_label)}</b>
+          <div class="so-l2">${b.items.length} ta jo'natma · ${b.weight} kg${b.trip_code ? ' · reys ' + esc(b.trip_code) : ''}${b.vehicle ? ' · ' + esc(b.vehicle) : ''}${b.driver ? ' · ' + esc(b.driver) : ''}${b.driver_phone ? ' ' + esc(fmtPhone(b.driver_phone)) : ''}</div></div>
+        <span class="badge ${b.status === 'Qabul qilindi' ? 'green' : 'purple'}">${b.status === 'Qabul qilindi' ? 'Qabul qilindi' : "Yo'lda"}</span>
+      </div>
+      <details class="bg-det"><summary>Ichidagi jo'natmalar (${b.items.length})</summary>
+        <div class="bg-items">${b.items.map(i => `<div class="bg-item"><span class="mono">${esc(i.code)}</span><span>${esc(i.receiver_name)} · ${esc(i.product || '')}</span><span class="bg-w">${i.weight || 0} kg</span></div>`).join('')}</div></details>
+      <div class="bg-foot">${b.status === "Jo'natildi"
+        ? `<button class="btn btn-green btn-sm" onclick="receiveBag(${b.id}, this)">${DI.ok || ''} Qopni qabul qilish</button>`
+        : `<span class="so-l2">Qabul qildi: ${esc(b.received_by || '')}, ${esc(uzDate(b.received_at, true))}</span>`}</div>
+    </div>`;
+  return `
+    <div class="card">
+      <div class="so-scan">${SVG(SO_SVG.scan)}
+        <input id="bi-code" placeholder="Qop kodini (Q-0001) skanerlang va Enter bosing" onkeydown="if(event.key==='Enter')receiveBagScan()">
+        <button class="btn btn-primary" onclick="receiveBagScan()">Qabul qilish</button></div>
+      <div class="so-body" style="padding:16px">
+        <h4 class="bi-h">Yo'lda — ${wait.length} ta qop</h4>
+        <div class="bg-grid">${wait.map(card).join('') || `<div class="hb-empty">Hozir filialingizga kelayotgan qop yo'q</div>`}</div>
+        ${done.length ? `<h4 class="bi-h" style="margin-top:18px">Oxirgi 3 kunda qabul qilingan — ${done.length} ta</h4><div class="bg-grid">${done.map(card).join('')}</div>` : ''}
+      </div>
+    </div>`;
+};
+async function receiveBag(id, btn) {
+  const b = state.bagsIn.find(x => x.id === id);
+  if (!confirm(`${b.code} qopini qabul qilasizmi? Ichidagi ${b.items.length} ta jo'natma filialga yetib keldi deb belgilanadi.`)) return;
+  if (await soPost('/bags/' + id + '/receive', {}, `${b.code} qabul qilindi — ${b.items.length} ta jo'natma filialda`, btn)) renderPage();
+}
+async function receiveBagScan() {
+  const raw = document.getElementById('bi-code').value.trim().toUpperCase();
+  const b = (state.bagsIn || []).find(x => x.code === raw || (/^Q-?\d+$/.test(raw) && x.code === 'Q-' + raw.replace(/^Q-?/, '').padStart(4, '0')));
+  document.getElementById('bi-code').value = '';
+  if (!b) return toast("Bunday qop filialingizga kelmayapti", 'error');
+  if (b.status !== "Jo'natildi") return toast(`${b.code} allaqachon qabul qilingan`, 'error');
+  if (await soPost('/bags/' + b.id + '/receive', {}, `${b.code} qabul qilindi — ${b.items.length} ta jo'natma filialda`)) renderPage();
+}
+Object.assign(window, { receiveBag, receiveBagScan });

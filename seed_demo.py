@@ -435,6 +435,170 @@ def seed_tracks(db, now):
     return n
 
 
+# Saralash markazlari uchun jonli demo: har bir markazga kelayotgan va markazda turgan jo'natmalar,
+# qoplar (ochiq, muhrlangan, jo'natilgan), reyslar, og'irlik farqlari va muammolar.
+# Har kuni qayta ishga tushirish xavfsiz: yetishmagan miqdorgacha to'ldiradi, bor qop/muammolarga tegmaydi.
+def seed_hub_ops(db, now):
+    hubs = db["dict"].get("hubs") or []
+    branches = [b for b in db["dict"]["branches"] if b.get("active", True)]
+    by_code = {b["code"]: b for b in branches}
+    sorters = {u.get("hub"): u["name"] for u in db["users"] if u["role"] == "sorter"}
+    vehicles = [v for v in db.get("vehicles", []) if v.get("active", True)]
+    db.setdefault("bags", [])
+    db.setdefault("trips", [])
+    fmt_t = lambda t: t.strftime("%Y-%m-%d %H:%M")
+    label = lambda b: "%s - %s" % (b["code"], b["name"]) if b else ""
+    added = {"flow": 0, "bags": 0, "trips": 0, "issues": 0}
+
+    def office(o):
+        m = (o.get("receiver_branch") or "").split(" ")[0]
+        return (by_code.get(m)
+                or next((b for b in branches if b.get("district") and b["district"] == o.get("receiver_district")), None)
+                or next((b for b in branches if b.get("region") == o.get("receiver_region")), None))
+
+    def last_loc(tr):
+        return next((t for t in reversed(tr) if t["event"] not in ("Izoh", "Og'irlik farqi", "Muammo qayd etildi")), None)
+
+    for h in hubs:
+        hl = "%s - %s" % (h["code"], h["name"])
+        sname = sorters.get(h["code"], "Saralash xodimi")
+        rng = random.Random("hubops-%s-%s" % (h["code"], now.date().isoformat()))
+        recent = fmt_t(now - timedelta(days=3))
+
+        def here_list():
+            out = []
+            for o in db["orders"]:
+                ll = last_loc(o.get("track") or [])
+                if o["status"] not in ("Yetkazildi", "Bekor qilindi") and ll and ll["event"] == "Saralash markazida" and ll.get("place") == hl:
+                    out.append(o)
+            return out
+
+        incoming = [o for o in db["orders"] if o["status"] == "Yo'lda" and o.get("receiver_region") in h["regions"]
+                    and o.get("sender_region") != o.get("receiver_region")
+                    and (last_loc(o.get("track") or []) or {}).get("event") == "Jo'natildi"
+                    and last_loc(o["track"])["time"] >= recent]
+        need_here = max(0, 10 - len(here_list()))
+        need_in = max(0, 6 - len(incoming))
+
+        # 1) Oqim: yetishmagan jo'natmalarni yaratamiz (boshqa viloyat filialidan → markaz viloyatlariga)
+        for k in range(need_here + need_in):
+            at_hub = k < need_here
+            region = rng.choice(h["regions"])
+            src = rng.choice([b for b in branches if b.get("region") != region])
+            created = now - timedelta(minutes=rng.randint(6 * 60, 40 * 60) if at_hub else rng.randint(90, 20 * 60))
+            oid = db["next_order"]
+            db["next_order"] += 1
+            o = make_order(db, rng, oid, created, now, branch=src["code"])
+            o["sender_region"], o["sender_district"] = src.get("region", ""), src.get("district", "")
+            o["sender_branch"] = label(src)
+            o["receiver_region"] = region
+            o["receiver_district"] = rng.choice(db["dict"]["regions"].get(region) or [""])
+            o["address"] = "%s, %s ko'chasi %d-uy" % (o["receiver_district"] or region, rng.choice(STREETS), rng.randint(1, 120))
+            o["price"] = float(quote(db, region, o["weight"], o.get("category", ""), o.get("package", "")))
+            o["status"], o["cancel_reason"] = "Yo'lda", ""
+            t1 = min(created + timedelta(minutes=rng.randint(40, 180)), now - timedelta(minutes=120 if at_hub else 30))
+            by1 = o["created_by"]
+            o["history"] = [{"status": "Qabul qilindi", "time": o["created"], "by": by1},
+                            {"status": "Yo'lda", "time": fmt_t(t1), "by": by1}]
+            o["track"] = [{"event": "Qabul qilindi", "time": o["created"], "place": o["sender_branch"], "by": by1},
+                          {"event": "Jo'natildi", "time": fmt_t(t1), "place": o["sender_branch"], "by": by1,
+                           **({"note": "Mashina: %s" % o["vehicle"]} if o.get("vehicle") else {})}]
+            if at_hub:
+                t2 = min(t1 + timedelta(minutes=rng.randint(120, 480)), now - timedelta(minutes=60))
+                o["track"].append({"event": "Saralash markazida", "time": fmt_t(t2), "place": hl, "by": sname})
+            o["flow"] = True
+            db["orders"].append(o)
+            added["flow"] += 1
+
+        # 2) Qoplar va reyslar (markazda hali qop bo'lmasa)
+        if not any(b["hub"] == h["code"] for b in db["bags"]):
+            groups = {}
+            for o in here_list():
+                b = office(o)
+                if b:
+                    groups.setdefault(b["code"], []).append(o)
+            order = sorted(groups, key=lambda c: -len(groups[c]))
+
+            def new_bag(code, items, status, t_open):
+                bag = {"id": max([x["id"] for x in db["bags"]] + [0]) + 1,
+                       "code": "Q-%04d" % (max([int(x["code"][2:]) for x in db["bags"]] + [0]) + 1),
+                       "hub": h["code"], "branch": code, "orders": [o["id"] for o in items], "status": status,
+                       "created": fmt_t(t_open), "by": sname}
+                db["bags"].append(bag)
+                added["bags"] += 1
+                return bag
+
+            def new_trip(veh, bag_ids, status, t_open):
+                t = {"id": max([x["id"] for x in db["trips"]] + [0]) + 1,
+                     "code": "R-%04d" % (max([int(x["code"][2:]) for x in db["trips"]] + [0]) + 1),
+                     "hub": h["code"], "vehicle_id": veh["id"], "vehicle": "%s · %s" % (veh["name"], veh["plate"]),
+                     "driver": veh.get("driver", ""), "driver_phone": veh.get("phone", ""), "bags": bag_ids,
+                     "status": status, "created": fmt_t(t_open), "by": sname}
+                db["trips"].append(t)
+                added["trips"] += 1
+                return t
+
+            # a) jo'natilgan reys: 2 ta filialning hamma jo'natmalari qoplarda, 1–3 soat oldin jo'nagan
+            sent_groups = order[2:4] if len(order) >= 4 else order[1:2]
+            if sent_groups and vehicles:
+                # Reys markazga kelgan eng oxirgi jo'natmadan keyin jo'nagan bo'lsin
+                latest = max(last_loc(o["track"])["time"] for c in sent_groups for o in groups[c])
+                t_dep = max(datetime.strptime(latest, "%Y-%m-%d %H:%M") + timedelta(minutes=20),
+                            now - timedelta(minutes=rng.randint(60, 180)))
+                t_dep = min(t_dep, now - timedelta(minutes=5))
+                veh = rng.choice(vehicles)
+                trip_bags = []
+                for code in sent_groups:
+                    items = groups[code]
+                    bag = new_bag(code, items, "Jo'natildi", t_dep - timedelta(minutes=15))
+                    bag.update(sealed_at=fmt_t(t_dep - timedelta(minutes=8)), sealed_by=sname, sent_at=fmt_t(t_dep))
+                    trip_bags.append(bag)
+                trip = new_trip(veh, [b["id"] for b in trip_bags], "Yo'lda", t_dep - timedelta(minutes=12))
+                trip.update(departed_at=fmt_t(t_dep), departed_by=sname)
+                for bag in trip_bags:
+                    bag["trip"] = trip["code"]
+                    for o in groups[bag["branch"]]:
+                        o["track"].append({"event": "Markazdan jo'natildi", "time": fmt_t(t_dep), "place": label(by_code[bag["branch"]]),
+                                           "hub": hl, "by": sname, "note": "Qop %s · Reys %s · %s" % (bag["code"], trip["code"], trip["vehicle"])})
+            # b) muhrlangan qop, yuklanayotgan reysda
+            if len(order) >= 2 and vehicles:
+                code = order[1]
+                bag = new_bag(code, groups[code], "Muhrlangan", now - timedelta(minutes=70))
+                bag.update(sealed_at=fmt_t(now - timedelta(minutes=25)), sealed_by=sname)
+                new_trip(rng.choice(vehicles), [bag["id"]], "Yuklanmoqda", now - timedelta(minutes=20))
+            # c) ochiq qop: eng ko'p kutayotgan filial, yarmi solingan
+            if order:
+                items = groups[order[0]]
+                new_bag(order[0], items[:max(1, len(items) // 2)], "Ochiq", now - timedelta(minutes=35))
+
+        # 3) Og'irlik farqi va muammolar (markazda hali qayd etilmagan bo'lsa)
+        if not any(x.get("place") == hl for o in db["orders"] for x in o.get("issues", []) + ([o["weight_issue"]] if o.get("weight_issue") else [])):
+            pool = [o for o in here_list() if not o.get("issues") and not o.get("weight_issue")]
+            rng.shuffle(pool)
+            kinds = [("weight", None), ("issue", "Qadoq yirtilgan"), ("issue", "Ho'l bo'lgan")]
+            for o, (kind, typ) in zip(pool, kinds):
+                t = fmt_t(now - timedelta(minutes=rng.randint(15, 240)))
+                if kind == "weight":
+                    actual = round(o["weight"] + rng.choice([1.5, 2.2, 3.4]), 1)
+                    extra = max(0, quote(db, o["receiver_region"], actual, o.get("category", ""), o.get("package", "")) - int(o["price"]))
+                    o["hub_weight"] = {"actual": actual, "time": t, "by": sname, "place": hl}
+                    o["weight_issue"] = {"declared": o["weight"], "actual": actual, "extra": extra, "time": t,
+                                         "by": sname, "place": hl, "status": "Ochiq"}
+                    o["track"].append({"event": "Og'irlik farqi", "time": t, "place": hl, "by": sname,
+                                       "note": "E'lon qilingan %s kg, tarozida %s kg · qo'shimcha to'lov %s so'm"
+                                               % (o["weight"], actual, "{:,}".format(extra).replace(",", " "))})
+                else:
+                    note = {"Qadoq yirtilgan": "Karobka burchagi yirtilgan, skotch bilan yopildi",
+                            "Ho'l bo'lgan": "Yomg'irda qolgan, qadoq namlangan"}[typ]
+                    o["issues"] = [{"n": 1, "type": typ, "note": note, "time": t, "by": sname, "role": "sorter",
+                                    "place": hl, "status": "Ochiq", "has_image": False}]
+                    o["track"].append({"event": "Muammo qayd etildi", "time": t, "place": hl, "by": sname,
+                                       "note": "%s: %s" % (typ, note)})
+                o["track"].sort(key=lambda e: e["time"])
+                added["issues"] += 1
+    return added
+
+
 def main(argv):
     days = int(argv[0]) if argv else 120
     cfg = cloud.Config()
@@ -476,6 +640,9 @@ def main(argv):
     tracks = seed_tracks(db, now)
     if tracks:
         print("Harakat tarixi yozildi: %d ta jo'natma" % tracks)
+    ops = seed_hub_ops(db, now)
+    if any(ops.values()):
+        print("Saralash markazlari: %(flow)d ta yangi jo'natma, %(bags)d qop, %(trips)d reys, %(issues)d muammo" % ops)
     store.save(db)
     print("Qo'shildi: %d ta demo jo'natma (jami %d), %d tasiga COD%s" % (
         added, len(db["orders"]), cods, ", smena kassalari ham" if hand else ""))

@@ -297,7 +297,13 @@ def pickup_office(db, o):
 # Har bir bosqich: {"event", "time", "place", "by", "note"}. Holat o'zgarganda o'zi yoziladi,
 # oraliq bosqichlarni (saralash, filialga keldi, kuryerga berildi) xodim qo'lda qo'shadi.
 TRACK_EVENTS = ["Qabul qilindi", "Jo'natildi", "Saralash markazida", "Markazdan jo'natildi", "Filialga yetib keldi",
-                "Kuryerga berildi", "Yetkazildi", "Bekor qilindi", "Izoh"]
+                "Kuryerga berildi", "Yetkazildi", "Bekor qilindi", "Izoh", "Og'irlik farqi", "Muammo qayd etildi"]
+# Joy o'zgartirmaydigan bosqichlar (izoh, tarozi, muammo) — "hozir qayerda" hisobida e'tiborga olinmaydi
+NOTE_EVENTS = ("Izoh", "Og'irlik farqi", "Muammo qayd etildi")
+# Lentada ko'rinadigan oraliq bosqichlar
+FEED_TRACK_EVENTS = ("Saralash markazida", "Markazdan jo'natildi", "Filialga yetib keldi", "Kuryerga berildi",
+                     "Og'irlik farqi", "Muammo qayd etildi")
+ISSUE_TYPES = ["Qadoq yirtilgan", "Ho'l bo'lgan", "Shikastlangan", "Manzil noaniq", "Og'irlik mos emas", "Boshqa"]
 MANUAL_TRACK_EVENTS = ["Saralash markazida", "Markazdan jo'natildi", "Filialga yetib keldi", "Kuryerga berildi", "Izoh"]
 STATUS_TRACK_EVENT = {"Qabul qilindi": "Qabul qilindi", "Yo'lda": "Jo'natildi",
                       "Yetkazildi": "Yetkazildi", "Bekor qilindi": "Bekor qilindi"}
@@ -317,6 +323,43 @@ def hub_label(h):
 def hub_for_region(db, region):
     hubs = db["dict"].get("hubs", [])
     return next((h for h in hubs if region in h.get("regions", [])), hubs[0] if hubs else None)
+
+
+# ------ Qoplar va reyslar ------
+# Qop: bitta filialga ketadigan jo'natmalar yig'indisi. Holatlar: Ochiq → Muhrlangan → Jo'natildi → Qabul qilindi.
+# Reys: markazdan chiqadigan mashina va unga yuklangan qoplar. Holatlar: Yuklanmoqda → Yo'lda → Yetib keldi.
+BAG_STATUSES = ["Ochiq", "Muhrlangan", "Jo'natildi", "Qabul qilindi"]
+
+
+# Keyingi kod: Q-0001, R-0001 ...
+def next_code(items, prefix):
+    n = max([int(x["code"].split("-")[1]) for x in items if x.get("code", "").startswith(prefix)] + [0]) + 1
+    return "%s-%04d" % (prefix, n)
+
+
+# Jo'natma hozir qaysi faol qopda (jo'natilmagan qopda) turibdi.
+def bag_of_order(db, oid):
+    return next((b for b in db.get("bags", []) if oid in b["orders"] and b["status"] in ("Ochiq", "Muhrlangan")), None)
+
+
+# Qopning frontendga ko'rinishi: jo'natmalar qisqacha (kod, oluvchi, og'irlik).
+def bag_view(db, b):
+    by_id = {o["id"]: o for o in db["orders"]}
+    items = [by_id[i] for i in b["orders"] if i in by_id]
+    br = find_branch(db, b["branch"])
+    return dict(b, branch_label=branch_label(br) if br else b["branch"],
+                weight=round(sum(o.get("weight") or 0 for o in items), 1),
+                items=[{"id": o["id"], "code": o["code"], "barcode": waybill_number(o), "receiver_name": o["receiver_name"],
+                        "receiver_district": o.get("receiver_district", ""), "weight": o.get("weight"),
+                        "product": o.get("product", "")} for o in items])
+
+
+# Reysning ko'rinishi: qoplar ichidagi jo'natmalari bilan (reys varaqasi uchun ham).
+def trip_view(db, t):
+    bags = [bag_view(db, b) for b in db.get("bags", []) if b["id"] in t["bags"]]
+    return dict(t, bag_items=bags, orders_count=sum(len(b["items"]) for b in bags),
+                weight=round(sum(b["weight"] for b in bags), 1),
+                received=sum(1 for b in bags if b["status"] == "Qabul qilindi"))
 
 
 # Saralash xodimi ishlaydigan markaz (foydalanuvchidagi "hub" kodi bo'yicha).
@@ -341,6 +384,11 @@ def receiver_place(db, o):
     if o.get("door_delivery"):
         return ", ".join(x for x in (o.get("receiver_region"), o.get("receiver_district"), o.get("address")) if x)
     return branch_label(pickup_office(db, o)) or o.get("receiver_region", "")
+
+
+# Harakat tarixidagi oxirgi "joy" bosqichi (izoh/tarozi/muammo hisobga olinmaydi).
+def last_loc(tr):
+    return next((t for t in reversed(tr) if t["event"] not in NOTE_EVENTS), None)
 
 
 # Holatlar tarixidan harakat tarixini tiklaydi (harakat tarixi yozilmagan eski buyurtmalar uchun).
@@ -371,7 +419,7 @@ def parcel_location(db, o):
     """Pochta hozir qayerda — odam tushunadigan bitta jumla."""
     st, last = o["status"], o["history"][-1]["time"] if o.get("history") else o["created"]
     tr = order_track(db, o)
-    ev = tr[-1] if tr else None
+    ev = last_loc(tr)
     if ev and st in ("Qabul qilindi", "Yo'lda"):
         if ev["event"] == "Filialga yetib keldi":
             return "%s ofisiga yetib keldi — olib ketish mumkin" % (ev.get("place") or "Qabul qiluvchi")
@@ -556,7 +604,7 @@ def norm_phone(v):
 
 AUDIT_GROUPS = [
     ("Kirish", ("login", "ro'yxatdan")),
-    ("Jo'natmalar", ("buyurtma", "holat", "harakat", "yetkazish", "COD", "mijoz pochtasi")),
+    ("Jo'natmalar", ("buyurtma", "holat", "harakat", "yetkazish", "COD", "mijoz pochtasi", "qop", "reys", "og'irlik", "muammo")),
     ("Smena", ("smena", "qarz")),
     ("Qadoqlash", ("qadoqlash",)),
     ("Xodimlar", ("foydalanuvchi", "parol")),
@@ -905,6 +953,8 @@ def load_db():
     db.setdefault("vehicles", json.loads(json.dumps(DEFAULT_VEHICLES)))
     db.setdefault("dict", json.loads(json.dumps(DEFAULT_DICT)))
     db["dict"].setdefault("hubs", json.loads(json.dumps(DEFAULT_HUBS)))
+    db.setdefault("bags", [])     # saralash markazidagi qoplar
+    db.setdefault("trips", [])    # markazdan chiqadigan reyslar (mashina + qoplar)
     for b in db["dict"].get("branches", []):
         branch_defaults(b)
     for u in db["users"]:
@@ -1507,7 +1557,7 @@ class Handler(BaseHTTPRequestHandler):
             METRICS.inc("OrdersCreated")
             return self.send_json(201, order_view(o, db))
 
-        m = re.fullmatch(r"/api/orders/(\d+)(/status|/assign|/cancel|/rate|/cod|/payout|/proof|/track)?", path)
+        m = re.fullmatch(r"/api/orders/(\d+)(/status|/assign|/cancel|/rate|/cod|/payout|/proof|/track|/weigh|/issue|/issue/resolve)?", path)
         if m:
             oid, sub = int(m.group(1)), m.group(2)
             o = next((x for x in db["orders"] if x["id"] == oid), None)
@@ -1562,6 +1612,115 @@ class Handler(BaseHTTPRequestHandler):
                         return self.err(400, "Kuryer topilmadi")
                     o["courier_id"] = c["id"]
                     track_add(db, o, "Kuryerga berildi", "", u["name"], "Kuryer: %s" % c["name"])
+                save_db(db)
+                return self.send_json(200, order_view(o, db))
+
+            # ------ tarozi: markazda qayta tortish; farq bo'lsa qo'shimcha to'lov hisoblanadi ------
+            if method == "POST" and sub == "/weigh":
+                u = self.need("sorter", "admin", "operator", "manager")
+                if not u:
+                    return
+                if u["role"] == "sorter" and not via_hub(db, o, hub_of_user(db, u)):
+                    return self.err(403, "Bu jo'natma sizning markazingiz orqali o'tmaydi")
+                try:
+                    actual = round(float(self.body().get("weight")), 2)
+                except (TypeError, ValueError):
+                    return self.err(400, "Og'irlikni kiriting")
+                if not 0 < actual <= 1000:
+                    return self.err(400, "Og'irlik 0 dan 1000 kg gacha bo'lishi kerak")
+                declared = float(o.get("weight") or 0)
+                tol = max(0.2, declared * 0.1)   # 200 g yoki 10% gacha farq — normal
+                place = hub_label(hub_of_user(db, u)) if u["role"] == "sorter" else ""
+                o["hub_weight"] = {"actual": actual, "time": now(), "by": u["name"], "place": place}
+                if actual - declared > tol:
+                    q2 = compute_quote(db, actual, o.get("length", 0), o.get("width", 0), o.get("height", 0),
+                                       o.get("door_delivery", False), o.get("extra_service", 0),
+                                       o.get("receiver_region", ""), o.get("category", ""), o.get("package", ""))
+                    extra = max(0, money_int(q2["price"] - (o.get("price") or 0)))
+                    o["weight_issue"] = {"declared": declared, "actual": actual, "extra": extra, "time": now(),
+                                         "by": u["name"], "place": place, "status": "Ochiq"}
+                    track_add(db, o, "Og'irlik farqi", place, u["name"],
+                              "E'lon qilingan %s kg, tarozida %s kg · qo'shimcha to'lov %s so'm"
+                              % (declared, actual, "{:,}".format(extra).replace(",", " ")))
+                    audit(db, u, "og'irlik farqi", "%s: %s → %s kg, +%s so'm" % (o["code"], declared, actual, extra), self.ip())
+                else:
+                    o.pop("weight_issue", None) if o.get("weight_issue", {}).get("status") == "Ochiq" else None
+                    track_add(db, o, "Izoh", place, u["name"], "Tarozi: %s kg — e'lon qilingan og'irlikka mos" % actual)
+                save_db(db)
+                return self.send_json(200, order_view(o, db))
+
+            # ------ muammo qayd etish (shikastlangan, ho'l, manzil noaniq ...) + ixtiyoriy rasm ------
+            if method == "POST" and sub == "/issue":
+                u = self.need("sorter", "admin", "operator", "manager", "courier")
+                if not u:
+                    return
+                if u["role"] == "sorter" and not via_hub(db, o, hub_of_user(db, u)):
+                    return self.err(403, "Bu jo'natma sizning markazingiz orqali o'tmaydi")
+                if u["role"] == "courier" and o.get("courier_id") != u["id"]:
+                    return self.err(403, "Bu buyurtma sizga biriktirilmagan")
+                d = self.body(limit=6_000_000)
+                typ = d.get("type")
+                if typ not in ISSUE_TYPES:
+                    return self.err(400, "Muammo turini tanlang")
+                note = clean_text(d.get("note"), "note", required=False)
+                img = str(d.get("image") or "")
+                if img and (not img.startswith("data:image/") or len(img) > 4_000_000):
+                    return self.err(400, "Rasm noto'g'ri yoki 3 MB dan katta")
+                place = hub_label(hub_of_user(db, u)) if u["role"] == "sorter" else ""
+                issues = o.setdefault("issues", [])
+                iss = {"n": len(issues) + 1, "type": typ, "note": note, "time": now(), "by": u["name"],
+                       "role": u["role"], "place": place, "status": "Ochiq", "has_image": bool(img)}
+                if img:
+                    key = "issues/%s-%d.json" % (o["code"], iss["n"])
+                    try:
+                        OBJECTS.put(key, json.dumps({"image": img}).encode(), "application/json")
+                        iss["image_key"] = key
+                    except Exception as e:
+                        cloud.log_json("issue_image_error", error=str(e))
+                        iss["has_image"] = False
+                issues.append(iss)
+                track_add(db, o, "Muammo qayd etildi", place, u["name"], typ + (": " + note if note else ""))
+                audit(db, u, "muammo qayd etildi", "%s: %s" % (o["code"], typ), self.ip())
+                save_db(db)
+                return self.send_json(200, order_view(o, db))
+
+            if method == "GET" and sub == "/issue":
+                u = self.need()
+                if not u or not visible(u, o):
+                    return self.err(403, "Ruxsat yo'q")
+                n = int(q.get("n", ["0"])[0] or 0)
+                iss = next((x for x in o.get("issues", []) if x["n"] == n), None)
+                if not iss or not iss.get("image_key"):
+                    return self.err(404, "Rasm yo'q")
+                try:
+                    data, _ = OBJECTS.get(iss["image_key"])
+                    return self.send_json(200, json.loads(data))
+                except Exception:
+                    return self.err(404, "Rasm topilmadi")
+
+            # Muammo yoki og'irlik farqini "hal qilindi" deb belgilash (n=0 — og'irlik farqi)
+            if method == "POST" and sub == "/issue/resolve":
+                u = self.need("admin", "manager", "operator")
+                if not u:
+                    return
+                if u["role"] != "admin" and not visible(u, o):
+                    return self.err(403, "Ruxsat yo'q")
+                d = self.body()
+                note = clean_text(d.get("note"), "note", required=False)
+                n = int(d.get("n") or 0)
+                if n == 0:
+                    if not o.get("weight_issue"):
+                        return self.err(404, "Og'irlik farqi yo'q")
+                    o["weight_issue"].update(status="Hal qilindi", resolved_by=u["name"], resolved_at=now(), resolve_note=note)
+                    what = "og'irlik farqi"
+                else:
+                    iss = next((x for x in o.get("issues", []) if x["n"] == n), None)
+                    if not iss:
+                        return self.err(404, "Muammo topilmadi")
+                    iss.update(status="Hal qilindi", resolved_by=u["name"], resolved_at=now(), resolve_note=note)
+                    what = iss["type"]
+                track_add(db, o, "Izoh", "", u["name"], "Hal qilindi: %s%s" % (what, (" — " + note) if note else ""))
+                audit(db, u, "muammo hal qilindi", "%s: %s" % (o["code"], what), self.ip())
                 save_db(db)
                 return self.send_json(200, order_view(o, db))
 
@@ -1797,6 +1956,173 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(200, {"ok": True})
 
         # ------ mijozlar ------
+        # ------ qoplar (saralash xodimi) ------
+        if path == "/api/bags" and method == "POST":
+            u = self.need("sorter")
+            if not u:
+                return
+            h = hub_of_user(db, u)
+            br = find_branch(db, branch_code_of(self.body().get("branch")))
+            if not h or not br:
+                return self.err(400, "Filialni tanlang")
+            b = {"id": max([x["id"] for x in db["bags"]] + [0]) + 1, "code": next_code(db["bags"], "Q"),
+                 "hub": h["code"], "branch": br["code"], "orders": [], "status": "Ochiq",
+                 "created": now(), "by": u["name"]}
+            db["bags"].append(b)
+            audit(db, u, "qop ochildi", "%s → %s" % (b["code"], branch_label(br)), self.ip())
+            save_db(db)
+            return self.send_json(201, bag_view(db, b))
+
+        m = re.fullmatch(r"/api/bags/(\d+)/(add|remove|seal|receive)", path)
+        if m and method == "POST":
+            b = next((x for x in db["bags"] if x["id"] == int(m.group(1))), None)
+            if not b:
+                return self.err(404, "Qop topilmadi")
+            act = m.group(2)
+            if act == "receive":
+                # Filial qopni qabul qiladi: ichidagi hamma jo'natma "Filialga yetib keldi"
+                u = self.need("operator", "manager", "admin")
+                if not u:
+                    return
+                mine = manager_branches(u) if u["role"] == "manager" else [u.get("branch")]
+                if u["role"] != "admin" and b["branch"] not in mine:
+                    return self.err(403, "Bu qop sizning filialingizga emas")
+                if b["status"] != "Jo'natildi":
+                    return self.err(400, "Qop hali jo'natilmagan yoki allaqachon qabul qilingan")
+                br = find_branch(db, b["branch"])
+                for o in db["orders"]:
+                    if o["id"] in b["orders"] and o["status"] not in FINAL:
+                        track_add(db, o, "Filialga yetib keldi", branch_label(br), u["name"], "Qop %s" % b["code"])
+                b.update(status="Qabul qilindi", received_at=now(), received_by=u["name"])
+                t = next((x for x in db["trips"] if b["id"] in x["bags"]), None)
+                if t and all(x["status"] == "Qabul qilindi" for x in db["bags"] if x["id"] in t["bags"]):
+                    t.update(status="Yetib keldi", arrived_at=now())
+                audit(db, u, "qop qabul qilindi", "%s (%d ta jo'natma)" % (b["code"], len(b["orders"])), self.ip())
+                save_db(db)
+                return self.send_json(200, bag_view(db, b))
+            u = self.need("sorter")
+            if not u:
+                return
+            h = hub_of_user(db, u)
+            if not h or b["hub"] != h["code"]:
+                return self.err(403, "Bu qop sizning markazingizniki emas")
+            if act == "seal":
+                if b["status"] != "Ochiq":
+                    return self.err(400, "Qop allaqachon muhrlangan")
+                if not b["orders"]:
+                    return self.err(400, "Bo'sh qopni muhrlab bo'lmaydi")
+                b.update(status="Muhrlangan", sealed_at=now(), sealed_by=u["name"])
+                audit(db, u, "qop muhrlandi", "%s (%d ta)" % (b["code"], len(b["orders"])), self.ip())
+                save_db(db)
+                return self.send_json(200, bag_view(db, b))
+            if b["status"] != "Ochiq":
+                return self.err(400, "Muhrlangan qopni o'zgartirib bo'lmaydi")
+            d = self.body()
+            code = str(d.get("code") or "").strip().upper().replace(" ", "")
+            o = next((x for x in db["orders"] if x["id"] == d.get("order_id") or (code and (x["code"] == code or waybill_number(x) == code))), None)
+            if not o:
+                return self.err(404, "Jo'natma topilmadi")
+            if act == "remove":
+                if o["id"] in b["orders"]:
+                    b["orders"].remove(o["id"])
+                save_db(db)
+                return self.send_json(200, bag_view(db, b))
+            ll = last_loc(order_track(db, o))
+            if o["status"] in FINAL or not ll or ll["event"] != "Saralash markazida" or ll.get("place") != hub_label(h):
+                return self.err(400, "%s markazda emas — avval markazga qabul qiling" % o["code"])
+            other = bag_of_order(db, o["id"])
+            if other and other["id"] != b["id"]:
+                return self.err(400, "%s allaqachon %s qopida" % (o["code"], other["code"]))
+            if o["id"] not in b["orders"]:
+                b["orders"].append(o["id"])
+            save_db(db)
+            return self.send_json(200, bag_view(db, b))
+
+        # ------ reyslar (saralash xodimi): mashina tanlanadi, muhrlangan qoplar yuklanadi, jo'natiladi ------
+        if path == "/api/trips" and method == "POST":
+            u = self.need("sorter")
+            if not u:
+                return
+            h = hub_of_user(db, u)
+            v = next((x for x in db.get("vehicles", []) if x["id"] == int(self.body().get("vehicle_id") or 0) and x.get("active", True)), None)
+            if not h or not v:
+                return self.err(400, "Mashinani tanlang")
+            t = {"id": max([x["id"] for x in db["trips"]] + [0]) + 1, "code": next_code(db["trips"], "R"),
+                 "hub": h["code"], "vehicle_id": v["id"], "vehicle": vehicle_label(v), "driver": v.get("driver", ""),
+                 "driver_phone": v.get("phone", ""), "bags": [], "status": "Yuklanmoqda", "created": now(), "by": u["name"]}
+            db["trips"].append(t)
+            audit(db, u, "reys ochildi", "%s (%s)" % (t["code"], t["vehicle"]), self.ip())
+            save_db(db)
+            return self.send_json(201, trip_view(db, t))
+
+        m = re.fullmatch(r"/api/trips/(\d+)/(load|unload|depart)", path)
+        if m and method == "POST":
+            u = self.need("sorter")
+            if not u:
+                return
+            h = hub_of_user(db, u)
+            t = next((x for x in db["trips"] if x["id"] == int(m.group(1))), None)
+            if not t or not h or t["hub"] != h["code"]:
+                return self.err(404, "Reys topilmadi")
+            if t["status"] != "Yuklanmoqda":
+                return self.err(400, "Reys allaqachon jo'natilgan")
+            act = m.group(2)
+            if act in ("load", "unload"):
+                d = self.body()
+                code = str(d.get("code") or "").strip().upper()
+                b = next((x for x in db["bags"] if x["id"] == d.get("bag_id") or (code and x["code"] == code)), None)
+                if not b or b["hub"] != h["code"]:
+                    return self.err(404, "Qop topilmadi")
+                if act == "unload":
+                    if b["id"] in t["bags"]:
+                        t["bags"].remove(b["id"])
+                else:
+                    if b["status"] != "Muhrlangan":
+                        return self.err(400, "Faqat muhrlangan qopni yuklash mumkin")
+                    if any(b["id"] in x["bags"] for x in db["trips"] if x["id"] != t["id"] and x["status"] == "Yuklanmoqda"):
+                        return self.err(400, "Qop boshqa reysga yuklangan")
+                    if b["id"] not in t["bags"]:
+                        t["bags"].append(b["id"])
+                save_db(db)
+                return self.send_json(200, trip_view(db, t))
+            # depart: reys jo'natiladi — har bir jo'natmaga "Markazdan jo'natildi"
+            if not t["bags"]:
+                return self.err(400, "Reysga qop yuklanmagan")
+            for b in db["bags"]:
+                if b["id"] not in t["bags"]:
+                    continue
+                br = find_branch(db, b["branch"])
+                for o in db["orders"]:
+                    if o["id"] in b["orders"] and o["status"] not in FINAL:
+                        track_add(db, o, "Markazdan jo'natildi", branch_label(br), u["name"],
+                                  "Qop %s · Reys %s · %s" % (b["code"], t["code"], t["vehicle"]))
+                        o["track"][-1]["hub"] = hub_label(h)
+                b.update(status="Jo'natildi", sent_at=now(), trip=t["code"])
+            t.update(status="Yo'lda", departed_at=now(), departed_by=u["name"])
+            audit(db, u, "reys jo'natildi", "%s: %d qop" % (t["code"], len(t["bags"])), self.ip())
+            save_db(db)
+            return self.send_json(200, trip_view(db, t))
+
+        # ------ filialga kelayotgan qoplar (operator / menejer) ------
+        if method == "GET" and path == "/api/bags/incoming":
+            u = self.need("operator", "manager", "admin")
+            if not u:
+                return
+            mine = None if u["role"] == "admin" else (manager_branches(u) if u["role"] == "manager" else [u.get("branch")])
+            out = []
+            for b in db["bags"]:
+                if b["status"] not in ("Jo'natildi", "Qabul qilindi") or (mine is not None and b["branch"] not in mine):
+                    continue
+                if b["status"] == "Qabul qilindi" and (b.get("received_at") or "") < (datetime.now() - timedelta(days=3)).strftime("%Y-%m-%d"):
+                    continue
+                t = next((x for x in db["trips"] if b["id"] in x["bags"]), None)
+                hub = next((x for x in db["dict"].get("hubs", []) if x["code"] == b["hub"]), None)
+                out.append(dict(bag_view(db, b), trip_code=t["code"] if t else "", vehicle=t["vehicle"] if t else "",
+                                driver=t.get("driver", "") if t else "", driver_phone=t.get("driver_phone", "") if t else "",
+                                hub_label=hub_label(hub)))
+            out.sort(key=lambda b: (b["status"] != "Jo'natildi", b.get("sent_at") or ""))
+            return self.send_json(200, out)
+
         # ------ saralash xodimi paneli: o'z markaziga kelayotgan, markazdagi va bugun jo'natilgan jo'natmalar ------
         if method == "GET" and path == "/api/sorter":
             u = self.need("sorter", "admin")
@@ -1823,24 +2149,47 @@ class Handler(BaseHTTPRequestHandler):
                     sent.append(v)
                 if o["status"] in FINAL:
                     continue
-                last = tr[-1]["event"] if tr else ""
-                if at_hub and tr[-1] is at_hub[-1]:
+                ll = last_loc(tr)
+                last = ll["event"] if ll else ""
+                if at_hub and ll is at_hub[-1]:
                     v = order_view(o, db); v["arrived"] = at_hub[-1]["time"]
                     v["suggest_branch"] = branch_label(pickup_office(db, o))
+                    bg = bag_of_order(db, o["id"])
+                    v["bag"] = bg["code"] if bg else ""
                     here.append(v)
                 elif (o["status"] == "Yo'lda" and last == "Jo'natildi" and not at_hub
                       and o.get("receiver_region") in h.get("regions", [])):
                     # 3 kundan eski "yo'lda" jo'natmalar kelayotganlar ro'yxatini to'ldirib yubormasin — faqat soni
-                    if tr[-1]["time"] < recent:
+                    if ll["time"] < recent:
                         stale += 1
                         continue
-                    v = order_view(o, db); v["sent_from"] = tr[-1]["time"]
+                    v = order_view(o, db); v["sent_from"] = ll["time"]
                     incoming.append(v)
             here.sort(key=lambda x: x["arrived"])
             incoming.sort(key=lambda x: x["sent_from"])
             sent.sort(key=lambda x: x["sent_at"], reverse=True)
+            day3 = (datetime.now() - timedelta(days=3)).strftime("%Y-%m-%d")
+            bags = [bag_view(db, b) for b in db["bags"] if b["hub"] == h["code"]
+                    and (b["status"] in ("Ochiq", "Muhrlangan") or (b.get("sent_at") or "") >= day3)]
+            trips = [trip_view(db, t) for t in db["trips"] if t["hub"] == h["code"]
+                     and (t["status"] == "Yuklanmoqda" or (t.get("departed_at") or "") >= day3)]
+            # Muammolar: markazdan o'tgan jo'natmalardagi ochiq muammo va og'irlik farqlari
+            issues = []
+            for o in db["orders"]:
+                if not via_hub(db, o, h):
+                    continue
+                wi = o.get("weight_issue")
+                open_iss = [x for x in o.get("issues", []) if x["status"] == "Ochiq"]
+                if open_iss or (wi and wi.get("status") == "Ochiq"):
+                    v = order_view(o, db)
+                    issues.append(v)
+            issues.sort(key=lambda v: max([x["time"] for x in v.get("issues", [])] + [(v.get("weight_issue") or {}).get("time", "")]), reverse=True)
+            vehicles = [{"id": v["id"], "label": vehicle_label(v), "driver": v.get("driver", ""), "capacity_kg": v.get("capacity_kg")}
+                        for v in db.get("vehicles", []) if v.get("active", True)]
             return self.send_json(200, {"hub": dict(h, label=lbl), "incoming": incoming, "here": here, "sent": sent,
-                                        "accepted_today": accepted_today, "stale": stale, "now": now()})
+                                        "accepted_today": accepted_today, "stale": stale, "now": now(),
+                                        "bags": bags, "trips": trips, "issues": issues, "vehicles": vehicles,
+                                        "issue_types": ISSUE_TYPES})
 
         # ------ saralash markazlari: har birida hozir turgan jo'natmalar va bugungi oqim ------
         if method == "GET" and path == "/api/hubs":
@@ -1863,7 +2212,7 @@ class Handler(BaseHTTPRequestHandler):
                     if hits[-1]["time"][:10] >= week:
                         week_n += 1
                     # Hozir markazda: oxirgi bosqichi shu markaz va hali yakunlanmagan
-                    if o["status"] not in FINAL and tr[-1] is hits[-1] and (u["role"] == "admin" or visible(u, o)):
+                    if o["status"] not in FINAL and last_loc(tr) is hits[-1] and (u["role"] == "admin" or visible(u, o)):
                         v = order_view(o, db)
                         v["arrived"] = hits[-1]["time"]
                         here.append(v)
@@ -2301,7 +2650,7 @@ class Handler(BaseHTTPRequestHandler):
                                "by": h.get("by", ""), "who": "%s, %s" % (o["receiver_name"], o.get("receiver_region") or o.get("address", ""))})
                 # Oraliq harakat bosqichlari (saralash, filialga keldi, kuryerga berildi)
                 for t in (o.get("track") or [])[-3:]:
-                    if t["event"] in MANUAL_TRACK_EVENTS and t["event"] != "Izoh":
+                    if t["event"] in FEED_TRACK_EVENTS:
                         ev.append({"time": t["time"], "kind": "order-way", "group": "Jo'natmalar",
                                    "text": "Buyurtma %s: %s%s" % (o["code"], t["event"].lower(),
                                                                 (" — " + t["place"]) if t.get("place") else ""),

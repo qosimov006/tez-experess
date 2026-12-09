@@ -8,7 +8,7 @@ from datetime import datetime
 SCALAR_KEYS = ("next_user", "next_order", "dict_version")
 DOC_KEYS = ("settings", "dict", "audit", "collections", "shifts", "complaints",
             "trips", "blacklist", "packaging_sales", "promos", "telegram", "packaging_prices",
-            "supply_requests", "supply_stock", "vehicles", "cash_debts")
+            "supply_requests", "supply_stock", "vehicles", "cash_debts", "bags")
 
 
 # Obyektni JSON matnga aylantiradi (kalitlar tartiblangan — o'zgarishni solishtirish oson bo'lsin).

@@ -530,6 +530,7 @@ const MENUS = {
     { k: 'users', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><circle cx="9" cy="8" r="3.2"/><path d="M2.5 20c0-3.3 3-5.5 6.5-5.5s6.5 2.2 6.5 5.5"/><circle cx="17" cy="9" r="2.6"/><path d="M15.5 14.3c2.6.4 4.5 2.3 4.5 5.2"/></svg>', l: 'Xodimlar' },
     { k: 'branches', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="4" y="2" width="16" height="20" rx="1"/><path d="M9 7h1M14 7h1M9 11h1M14 11h1M9 15h1M14 15h1"/><path d="M10 22v-4h4v4"/></svg>', l: 'Filiallar' },
     { k: 'hubs', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M3 21V8l9-5 9 5v13"/><path d="M7 21v-8h10v8"/><path d="M7 17h10"/></svg>', l: 'Saralash markazlari' },
+    { k: 'bags-in', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M6 8h12l1 12H5L6 8z"/><path d="M9 8V6a3 3 0 016 0v2"/><path d="M9 13h6"/></svg>', l: 'Kelayotgan qoplar' },
     { k: 'vehicles', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="3" y="7" width="13" height="8" rx="1.5"/><path d="M16 9h3l2 4"/><circle cx="7.5" cy="18" r="2"/><circle cx="17.5" cy="18" r="2"/></svg>', l: 'Mashinalar' },
     { k: 'handover', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>', l: 'Smena kassasi' },
     { k: 'tariff', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="2" y="7" width="20" height="11" rx="2"/><circle cx="12" cy="12.5" r="3"/></svg>', l: 'Tariflar' },
@@ -541,6 +542,7 @@ const MENUS = {
   operator: [
     { k: 'dashboard', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M4 20V10"/><path d="M12 20V4"/><path d="M20 20v-6"/></svg>', l: 'Dashboard' },
     { k: 'parcels', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M20 20l-4.5-4.5"/></svg>', l: 'Mijoz pochtasi' },
+    { k: 'bags-in', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M6 8h12l1 12H5L6 8z"/><path d="M9 8V6a3 3 0 016 0v2"/><path d="M9 13h6"/></svg>', l: 'Kelayotgan qoplar' },
     { k: 'new-order', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M12 5v14M5 12h14"/></svg>', l: 'Yangi qabul' },
     { k: 'orders', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg>', l: "Jo'natmalar" },
     { k: 'customers', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6"/></svg>', l: 'Mijozlar' },
@@ -559,6 +561,7 @@ const MENUS = {
   manager: [
     { k: 'dashboard', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M4 20V10"/><path d="M12 20V4"/><path d="M20 20v-6"/></svg>', l: 'Dashboard' },
     { k: 'parcels', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M20 20l-4.5-4.5"/></svg>', l: 'Mijoz pochtasi' },
+    { k: 'bags-in', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M6 8h12l1 12H5L6 8z"/><path d="M9 8V6a3 3 0 016 0v2"/><path d="M9 13h6"/></svg>', l: 'Kelayotgan qoplar' },
     { k: 'orders', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg>', l: "Jo'natmalar" },
     { k: 'hubs', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M3 21V8l9-5 9 5v13"/><path d="M7 21v-8h10v8"/><path d="M7 17h10"/></svg>', l: 'Saralash markazlari' },
     { k: 'customers', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6"/></svg>', l: 'Mijozlar' },
@@ -1133,6 +1136,8 @@ const TRACK_STYLE = {
   'Kuryerga berildi':    { c: 'orange', p: '<circle cx="12" cy="7" r="4"/><path d="M5 21c0-4 3-7 7-7s7 3 7 7"/>' },
   'Yetkazildi':          { c: 'green',  p: '<path d="M5 12.5l4.5 4.5L19 7"/>' },
   'Bekor qilindi':       { c: 'red',    p: '<path d="M6 6l12 12M18 6L6 18"/>' },
+  "Og'irlik farqi":      { c: 'yellow', p: '<path d="M12 3v18"/><path d="M5 7h14"/><path d="M5 7l-3 7a3 3 0 006 0L5 7zM19 7l-3 7a3 3 0 006 0l-3-7z"/>' },
+  'Muammo qayd etildi':  { c: 'red',    p: '<path d="M12 3l10 18H2L12 3z"/><path d="M12 10v4"/><path d="M12 17h.01"/>' },
   'Izoh':                { c: 'gray',   p: '<path d="M4 5h16v11H8l-4 4z"/>' },
 };
 // Harakat tarixi ro'yxati (eng yangisi tepada). opts.compact — faqat oxirgi 3 tasi + "hammasi" tugmasi.
@@ -1154,6 +1159,40 @@ function trackTimeline(track, opts = {}) {
     ? `<button type="button" class="tl-more" onclick="this.previousElementSibling.innerHTML=this.dataset.all;this.remove()" data-all="${esc(list.map(item).join(''))}">Hammasini ko'rsatish (${list.length})</button>` : '';
   return `<ol class="tl">${shown.map(item).join('')}</ol>${more}`;
 }
+
+// Buyurtma oynasidagi muammolar: og'irlik farqi va qayd etilgan muammolar (admin/menejer/operator "Hal qilindi" qiladi).
+function issuesBlock(o) {
+  const wi = o.weight_issue;
+  const list = o.issues || [];
+  if (!wi && !list.length) return '';
+  const canResolve = ['admin', 'manager', 'operator'].includes(state.user.role);
+  const row = (badge, cls, text, meta, open, n, img) => `<div class="is-item${open ? '' : ' done'}">
+      <span class="badge ${open ? cls : 'gray'}">${esc(badge)}</span><div class="is-txt">${text}<div class="so-l2">${meta}</div></div>
+      ${img ? `<button class="bg-chip" onclick="soShowImage(${o.id}, ${n})">Rasm</button>` : ''}
+      ${open && canResolve ? `<button class="btn btn-outline btn-sm" onclick="resolveIssue(${o.id}, ${n})">Hal qilindi</button>` : ''}</div>`;
+  return `<div class="tl-sec"><div class="tl-h">${SVG('<path d="M12 3l10 18H2L12 3z"/><path d="M12 10v4"/><path d="M12 17h.01"/>')} Muammolar</div>
+    ${wi ? row("Og'irlik farqi", 'yellow', `E'lon: <b>${wi.declared} kg</b>, tarozida: <b>${wi.actual} kg</b> · qo'shimcha to'lov <b>${fmt(wi.extra)} so'm</b>`,
+      `${esc(wi.by)}${wi.place ? ', ' + esc(wi.place) : ''} · ${esc(uzDate(wi.time, true))}${wi.status !== 'Ochiq' ? ' · hal qildi: ' + esc(wi.resolved_by || '') : ''}`, wi.status === 'Ochiq', 0, false) : ''}
+    ${list.map(x => row(x.type, 'red', esc(x.note || '—'),
+      `${esc(x.by)}${x.place ? ', ' + esc(x.place) : ''} · ${esc(uzDate(x.time, true))}${x.status !== 'Ochiq' ? ' · hal qildi: ' + esc(x.resolved_by || '') + (x.resolve_note ? ' (' + esc(x.resolve_note) + ')' : '') : ''}`,
+      x.status === 'Ochiq', x.n, x.has_image)).join('')}
+  </div>`;
+}
+
+// Muammoni "hal qilindi" deb belgilaydi (n = 0 — og'irlik farqi).
+async function resolveIssue(id, n) {
+  const note = prompt("Qanday hal qilindi? (masalan: mijoz qo'shimcha to'ladi)", '') ;
+  if (note === null) return;
+  try {
+    const o = await api('/orders/' + id + '/issue/resolve', { method: 'POST', body: JSON.stringify({ n, note }) });
+    const i = state.orders.findIndex(x => x.id === id);
+    if (i >= 0) state.orders[i] = { ...state.orders[i], ...o };
+    toast('Hal qilindi deb belgilandi', 'success');
+    closeModal();
+    viewOrder(id);
+  } catch (e) { toast(e.message, 'error'); }
+}
+window.resolveIssue = resolveIssue;
 
 // Buyurtma oynasidagi "Bosqich qo'shish" formasi (saralash, filialga keldi, kuryerga berildi, izoh).
 function trackAddForm(o) {
@@ -1229,6 +1268,7 @@ async function viewOrder(id) {
       <div style="color:var(--ink3)">Mashina:</div><div>${esc(o.vehicle || '—')}</div>
       <div style="color:var(--ink3)">Holat:</div><div>${badgeFor(o.status)}</div>
     </div>
+    ${issuesBlock(o)}
     <div class="tl-sec">
       <div class="tl-h">${TRACK_ICON} Harakat tarixi</div>
       ${trackTimeline(o.track)}
