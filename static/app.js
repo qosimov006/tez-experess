@@ -1111,12 +1111,84 @@ function badgeFor(status) {
   return `<span class="badge ${map[status] || 'gray'}">${esc(status)}</span>`;
 }
 
+// ------ Harakat tarixi (timeline): jo'natma qayerdan qayerga, qachon o'tgani ------
+const TRACK_ICON = '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h7a3.5 3.5 0 000-7H9a3.5 3.5 0 010-7h7"/></svg>';
+const TRACK_STYLE = {
+  'Qabul qilindi':       { c: 'blue',   p: '<path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/>' },
+  "Jo'natildi":          { c: 'yellow', p: '<rect x="3" y="7" width="13" height="8" rx="1.5"/><path d="M16 9h3l2 4"/><circle cx="7.5" cy="18" r="2"/><circle cx="17.5" cy="18" r="2"/>' },
+  'Saralash markazida':  { c: 'purple', p: '<path d="M3 21V8l9-5 9 5v13"/><path d="M7 21v-8h10v8"/><path d="M7 17h10"/>' },
+  'Filialga yetib keldi':{ c: 'cyan',   p: '<rect x="4" y="2" width="16" height="20" rx="1"/><path d="M9 7h1M14 7h1M9 11h1M14 11h1M9 15h1M14 15h1"/><path d="M10 22v-4h4v4"/>' },
+  'Kuryerga berildi':    { c: 'orange', p: '<circle cx="12" cy="7" r="4"/><path d="M5 21c0-4 3-7 7-7s7 3 7 7"/>' },
+  'Yetkazildi':          { c: 'green',  p: '<path d="M5 12.5l4.5 4.5L19 7"/>' },
+  'Bekor qilindi':       { c: 'red',    p: '<path d="M6 6l12 12M18 6L6 18"/>' },
+  'Izoh':                { c: 'gray',   p: '<path d="M4 5h16v11H8l-4 4z"/>' },
+};
+// Harakat tarixi ro'yxati (eng yangisi tepada). opts.compact — faqat oxirgi 3 tasi + "hammasi" tugmasi.
+function trackTimeline(track, opts = {}) {
+  const list = (track || []).slice().reverse();
+  if (!list.length) return '<div class="tl-empty">Harakat tarixi hali yo\'q</div>';
+  const shown = opts.compact && list.length > 3 ? list.slice(0, 3) : list;
+  const item = (t, i) => {
+    const st = TRACK_STYLE[t.event] || TRACK_STYLE['Izoh'];
+    return `<li class="tl-item tl-${st.c}${i === 0 ? ' now' : ''}">
+      <span class="tl-dot"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${st.p}</svg></span>
+      <div class="tl-body">
+        <div class="tl-top"><b>${esc(t.event)}</b><span class="tl-time">${esc(uzDate(t.time, true))}</span></div>
+        ${t.place ? `<div class="tl-place">${esc(t.place)}</div>` : ''}
+        ${t.note || t.by ? `<div class="tl-meta">${t.note ? esc(t.note) : ''}${t.note && t.by ? ' · ' : ''}${t.by ? esc(t.by) : ''}</div>` : ''}
+      </div></li>`;
+  };
+  const more = shown.length < list.length
+    ? `<button type="button" class="tl-more" onclick="this.previousElementSibling.innerHTML=this.dataset.all;this.remove()" data-all="${esc(list.map(item).join(''))}">Hammasini ko'rsatish (${list.length})</button>` : '';
+  return `<ol class="tl">${shown.map(item).join('')}</ol>${more}`;
+}
+
+// Buyurtma oynasidagi "Bosqich qo'shish" formasi (saralash, filialga keldi, kuryerga berildi, izoh).
+function trackAddForm(o) {
+  const brs = (state.dict?.branches || []).filter(b => b.active !== false);
+  const recvCode = (String(o.receiver_branch || '').match(/^\s*(\d+)/) || [])[1]
+    || (brs.find(b => b.region === o.receiver_region) || {}).code || '';
+  return `<details class="tl-add"><summary>${DI.plus || '+'} Bosqich qo'shish</summary>
+    <div class="tl-add-grid">
+      <div class="mini-row"><label>Bosqich</label>
+        <select id="tr-ev" onchange="document.getElementById('tr-br-row').style.display=this.value==='Kuryerga berildi'||this.value==='Izoh'?'none':''">
+          <option>Filialga yetib keldi</option><option>Saralash markazida</option><option>Kuryerga berildi</option><option>Izoh</option>
+        </select></div>
+      <div class="mini-row" id="tr-br-row"><label>Joy (filial)</label>
+        <select id="tr-br"><option value="">— tanlanmagan —</option>${brs.map(b => `<option value="${esc(b.code)}"${b.code === recvCode ? ' selected' : ''}>${esc(b.code)} - ${esc(b.name)}</option>`).join('')}</select></div>
+    </div>
+    <div class="mini-row"><label>Izoh</label><input id="tr-note" placeholder="Masalan: olib ketish uchun SMS yuborildi"></div>
+    <button type="button" class="btn btn-primary btn-sm" id="tr-save" onclick="addTrackStep(${o.id})">Qo'shish</button>
+  </details>`;
+}
+
+// Yangi bosqichni saqlaydi va buyurtma oynasini yangilaydi.
+async function addTrackStep(id) {
+  const btn = document.getElementById('tr-save');
+  if (btn.disabled) return;
+  btn.disabled = true;
+  const ev = document.getElementById('tr-ev').value;
+  const body = { event: ev, note: document.getElementById('tr-note').value.trim() };
+  if (ev !== 'Kuryerga berildi' && ev !== 'Izoh') body.branch = document.getElementById('tr-br').value;
+  try {
+    const o = await api('/orders/' + id + '/track', { method: 'POST', body: JSON.stringify(body) });
+    const i = state.orders.findIndex(x => x.id === id);
+    if (i >= 0) state.orders[i] = { ...state.orders[i], ...o };
+    toast('Bosqich qo\'shildi', 'success');
+    closeModal();
+    viewOrder(id);
+  } catch (e) { btn.disabled = false; toast(e.message, 'error'); }
+}
+window.addTrackStep = addTrackStep;
+
 // Buyurtma tafsilotlari oynasi; ruxsat bo'lsa holatni o'zgartirish ham shu yerda.
 async function viewOrder(id) {
   const o = state.orders.find(x => x.id === id);
   if (!o) return;
   const u = state.user;
   const canStatus = ['admin', 'operator', 'manager'].includes(u.role) || (u.role === 'courier' && o.courier_id === u.id);
+  const canTrack = canStatus && !['Yetkazildi', 'Bekor qilindi'].includes(o.status);
+  if (canTrack && !state.dict) state.dict = await api('/dict').catch(() => null);
   showModal(`
     <h3>${esc(o.code)}</h3>
     <div style="font-size:13px;color:var(--ink3);margin-bottom:12px">Shtrix-kod: <span class="mono">${esc(o.barcode)}</span></div>
@@ -1131,6 +1203,11 @@ async function viewOrder(id) {
       <div style="color:var(--ink3)">Kuryer:</div><div>${esc(o.courier_name || '—')}</div>
       <div style="color:var(--ink3)">Mashina:</div><div>${esc(o.vehicle || '—')}</div>
       <div style="color:var(--ink3)">Holat:</div><div>${badgeFor(o.status)}</div>
+    </div>
+    <div class="tl-sec">
+      <div class="tl-h">${TRACK_ICON} Harakat tarixi</div>
+      ${trackTimeline(o.track)}
+      ${canTrack ? trackAddForm(o) : ''}
     </div>
     ${canStatus && !['Yetkazildi','Bekor qilindi'].includes(o.status) ? `
       <div class="form-row">

@@ -273,9 +273,64 @@ def pickup_office(db, o):
             or next((x for x in active if x.get("region") == o.get("receiver_region")), None))
 
 
+# ------ Harakat tarixi (jo'natma qayerdan qayerga, qachon o'tgani) ------
+# Har bir bosqich: {"event", "time", "place", "by", "note"}. Holat o'zgarganda o'zi yoziladi,
+# oraliq bosqichlarni (saralash, filialga keldi, kuryerga berildi) xodim qo'lda qo'shadi.
+TRACK_EVENTS = ["Qabul qilindi", "Jo'natildi", "Saralash markazida", "Filialga yetib keldi",
+                "Kuryerga berildi", "Yetkazildi", "Bekor qilindi", "Izoh"]
+MANUAL_TRACK_EVENTS = ["Saralash markazida", "Filialga yetib keldi", "Kuryerga berildi", "Izoh"]
+STATUS_TRACK_EVENT = {"Qabul qilindi": "Qabul qilindi", "Yo'lda": "Jo'natildi",
+                      "Yetkazildi": "Yetkazildi", "Bekor qilindi": "Bekor qilindi"}
+
+
+# Filialni "6001 - ANDIJON" ko'rinishida yozadi.
+def branch_label(b):
+    return "%s - %s" % (b["code"], b["name"]) if b else ""
+
+
+# Jo'natma oxirida qayerga boradi: eshikkacha bo'lsa manzil, aks holda olib ketiladigan ofis.
+def receiver_place(db, o):
+    if o.get("door_delivery"):
+        return ", ".join(x for x in (o.get("receiver_region"), o.get("receiver_district"), o.get("address")) if x)
+    return branch_label(pickup_office(db, o)) or o.get("receiver_region", "")
+
+
+# Holatlar tarixidan harakat tarixini tiklaydi (harakat tarixi yozilmagan eski buyurtmalar uchun).
+def order_track(db, o):
+    if o.get("track"):
+        return o["track"]
+    out = []
+    for h in o.get("history", []):
+        st = h["status"]
+        place = o.get("sender_branch", "") if st in ("Qabul qilindi", "Yo'lda") else \
+            receiver_place(db, o) if st == "Yetkazildi" else ""
+        note = h.get("reason") or h.get("note") or ""
+        if st == "Yo'lda" and o.get("vehicle"):
+            note = note or "Mashina: %s" % o["vehicle"]
+        out.append({"event": STATUS_TRACK_EVENT.get(st, st), "time": h["time"], "place": place,
+                    "by": h.get("by", ""), **({"note": note} if note else {})})
+    return out
+
+
+# Harakat tarixiga yangi bosqich qo'shadi (eski buyurtmada avval tarixni tiklab oladi).
+def track_add(db, o, event, place="", by="", note=""):
+    if not o.get("track"):
+        o["track"] = [dict(x) for x in order_track(db, o)]
+    o["track"].append({"event": event, "time": now(), "place": place, "by": by, **({"note": note} if note else {})})
+
+
 def parcel_location(db, o):
     """Pochta hozir qayerda — odam tushunadigan bitta jumla."""
     st, last = o["status"], o["history"][-1]["time"] if o.get("history") else o["created"]
+    tr = order_track(db, o)
+    ev = tr[-1] if tr else None
+    if ev and st in ("Qabul qilindi", "Yo'lda"):
+        if ev["event"] == "Filialga yetib keldi":
+            return "%s ofisiga yetib keldi — olib ketish mumkin" % (ev.get("place") or "Qabul qiluvchi")
+        if ev["event"] == "Saralash markazida":
+            return "Saralash markazida%s" % (" (%s)" % ev["place"] if ev.get("place") else "")
+        if ev["event"] == "Kuryerga berildi":
+            return "Kuryerda: manzilga yetkazilmoqda%s" % (" (%s)" % ev["note"] if ev.get("note") else "")
     sb = find_branch(db, branch_code_of(o.get("sender_branch")))
     office = "%s - %s ofisida" % (sb["code"], sb["name"]) if sb else "Qabul qilingan ofisda"
     if st == "Qabul qilindi":
@@ -451,7 +506,7 @@ def norm_phone(v):
 
 AUDIT_GROUPS = [
     ("Kirish", ("login", "ro'yxatdan")),
-    ("Jo'natmalar", ("buyurtma", "holat", "yetkazish", "COD", "mijoz pochtasi")),
+    ("Jo'natmalar", ("buyurtma", "holat", "harakat", "yetkazish", "COD", "mijoz pochtasi")),
     ("Smena", ("smena", "qarz")),
     ("Qadoqlash", ("qadoqlash",)),
     ("Xodimlar", ("foydalanuvchi", "parol")),
@@ -747,6 +802,7 @@ def order_view(o, db):
     d = dict(o)
     d.pop("pickup_code", None)
     d["barcode"] = waybill_number(o)
+    d["track"] = order_track(db, o)
     cr = next((u for u in db["users"] if u["id"] == o.get("courier_id")), None)
     d["courier_name"] = cr["name"] if cr else None
     d["courier_phone"] = cr["phone"] if cr else None
@@ -1034,7 +1090,10 @@ class Handler(BaseHTTPRequestHandler):
                 "created": o["created"], "product": o["product"], "weight": o.get("weight"),
                 "from": ", ".join(x for x in (o.get("sender_region"), o.get("sender_district")) if x),
                 "to": ", ".join(x for x in (o.get("receiver_region"), o.get("receiver_district")) if x),
-                "history": [{"status": h["status"], "time": h["time"]} for h in o["history"]]})
+                "history": [{"status": h["status"], "time": h["time"]} for h in o["history"]],
+                # Ochiq kuzatuv: xodim ismi va izohlar ko'rsatilmaydi
+                "track": [{"event": t["event"], "time": t["time"], "place": t.get("place", "")}
+                          for t in order_track(db, o) if t["event"] != "Izoh"]})
 
         # ------ login sahifasida tezkor kirish: xodimlar ro'yxati (parolsiz) va bir bosishda kirish ------
         # Admin Sozlamalarda o'chirishi mumkin. Admin va mijoz hisoblari hech qachon kirmaydi.
@@ -1381,7 +1440,9 @@ class Handler(BaseHTTPRequestHandler):
             o = dict(c, id=oid, code="TEZ-%05d" % oid, status=STATUSES[0], courier_id=cid,
                      cancel_reason="", created=now(), created_by=u["name"], created_by_id=u["id"],
                      pickup_code="%04d" % secrets.randbelow(10000),
-                     history=[{"status": STATUSES[0], "time": now(), "by": u["name"]}])
+                     history=[{"status": STATUSES[0], "time": now(), "by": u["name"]}],
+                     track=[{"event": "Qabul qilindi", "time": now(), "place": c.get("sender_branch", ""),
+                             "by": u["name"]}])
             db["orders"].append(o)
             upsert_customer(db, c["sender_name"], c["sender_phone"])
             upsert_customer(db, c["receiver_name"], c["receiver_phone"], c["address"])
@@ -1390,7 +1451,7 @@ class Handler(BaseHTTPRequestHandler):
             METRICS.inc("OrdersCreated")
             return self.send_json(201, order_view(o, db))
 
-        m = re.fullmatch(r"/api/orders/(\d+)(/status|/assign|/cancel|/rate|/cod|/payout|/proof)?", path)
+        m = re.fullmatch(r"/api/orders/(\d+)(/status|/assign|/cancel|/rate|/cod|/payout|/proof|/track)?", path)
         if m:
             oid, sub = int(m.group(1)), m.group(2)
             o = next((x for x in db["orders"] if x["id"] == oid), None)
@@ -1421,6 +1482,13 @@ class Handler(BaseHTTPRequestHandler):
                 o["status"] = st
                 o["cancel_reason"] = reason if st == "Bekor qilindi" else ""
                 o["history"].append({"status": st, "time": now(), "by": u["name"], **({"reason": reason} if reason else {})})
+                if st == "Yo'lda":
+                    place, note = o.get("sender_branch", ""), reason or ("Mashina: %s" % o["vehicle"] if o.get("vehicle") else "")
+                elif st == "Yetkazildi":
+                    place, note = receiver_place(db, o), reason
+                else:
+                    place, note = "", reason
+                track_add(db, o, STATUS_TRACK_EVENT.get(st, st), place, u["name"], note)
                 audit(db, u, "holat o'zgardi", "%s → %s" % (o["code"], st), self.ip())
                 save_db(db)
                 return self.send_json(200, order_view(o, db))
@@ -1437,6 +1505,39 @@ class Handler(BaseHTTPRequestHandler):
                     if not c:
                         return self.err(400, "Kuryer topilmadi")
                     o["courier_id"] = c["id"]
+                    track_add(db, o, "Kuryerga berildi", "", u["name"], "Kuryer: %s" % c["name"])
+                save_db(db)
+                return self.send_json(200, order_view(o, db))
+
+            # ------ harakat tarixiga qo'lda bosqich qo'shish (saralash, filialga keldi, kuryerga berildi, izoh) ------
+            if method == "POST" and sub == "/track":
+                u = self.need("admin", "manager", "operator", "courier")
+                if not u:
+                    return
+                if u["role"] == "courier" and o.get("courier_id") != u["id"]:
+                    return self.err(403, "Bu buyurtma sizga biriktirilmagan")
+                if u["role"] in ("operator", "manager") and not visible(u, o):
+                    return self.err(403, "Bu buyurtma sizning filialingizga tegishli emas")
+                if o["status"] in FINAL:
+                    return self.err(400, "Yakunlangan jo'natmaga bosqich qo'shib bo'lmaydi")
+                d = self.body()
+                ev = d.get("event")
+                if ev not in MANUAL_TRACK_EVENTS:
+                    return self.err(400, "Bosqich noto'g'ri")
+                note = clean_text(d.get("note"), "note", required=False)
+                place = ""
+                code = branch_code_of(d.get("branch"))
+                if code:
+                    b = find_branch(db, code)
+                    if not b:
+                        return self.err(400, "Filial topilmadi")
+                    place = branch_label(b)
+                else:
+                    place = clean_text(d.get("place"), "place", required=False)
+                if ev == "Izoh" and not note:
+                    return self.err(400, "Izoh matnini yozing")
+                track_add(db, o, ev, place, u["name"], note)
+                audit(db, u, "harakat qo'shildi", "%s: %s%s" % (o["code"], ev, (" — " + place) if place else ""), self.ip())
                 save_db(db)
                 return self.send_json(200, order_view(o, db))
 
@@ -1744,13 +1845,14 @@ class Handler(BaseHTTPRequestHandler):
                 items.append({
                     "id": o["id"], "code": o["code"], "barcode": waybill_number(o), "role": role,
                     "status": o["status"], "created": o["created"],
-                    "updated": o["history"][-1]["time"] if o.get("history") else o["created"],
+                    "updated": max([t["time"] for t in order_track(db, o)] + [o["created"]]),
                     "sender_name": o["sender_name"], "sender_phone": o["sender_phone"],
                     "receiver_name": o["receiver_name"], "receiver_phone": o["receiver_phone"],
                     "product": o.get("product", ""), "weight": o.get("weight"), "price": o["price"],
                     "cod": o.get("cod", 0), "from": o.get("sender_branch", ""),
                     "to": ", ".join(x for x in (o.get("receiver_region"), o.get("receiver_district")) if x),
                     "address": o.get("address", ""), "location": parcel_location(db, o),
+                    "track": order_track(db, o),
                     "office": {k: b.get(k) for k in ("code", "name", "region", "district", "address", "street",
                                                      "phone", "schedule", "lunch")} if b else None})
             items.sort(key=lambda x: -x["id"])
@@ -2036,6 +2138,14 @@ class Handler(BaseHTTPRequestHandler):
                     txt = ("Yangi buyurtma %s qabul qilindi" % o["code"]) if first else "Buyurtma %s: %s" % (o["code"], h["status"].lower())
                     ev.append({"time": h["time"], "kind": k, "group": "Jo'natmalar", "text": txt, "code": o["code"],
                                "by": h.get("by", ""), "who": "%s, %s" % (o["receiver_name"], o.get("receiver_region") or o.get("address", ""))})
+                # Oraliq harakat bosqichlari (saralash, filialga keldi, kuryerga berildi)
+                for t in (o.get("track") or [])[-3:]:
+                    if t["event"] in MANUAL_TRACK_EVENTS and t["event"] != "Izoh":
+                        ev.append({"time": t["time"], "kind": "order-way", "group": "Jo'natmalar",
+                                   "text": "Buyurtma %s: %s%s" % (o["code"], t["event"].lower(),
+                                                                (" — " + t["place"]) if t.get("place") else ""),
+                                   "code": o["code"], "by": t.get("by", ""),
+                                   "who": "%s, %s" % (o["receiver_name"], o.get("receiver_region") or o.get("address", ""))})
             # Qadoqlash so'rovlari voqealari
             for r in db.get("supply_requests", []):
                 # Operator: faqat o'z so'rovlari. Menejer: faqat o'z filiallari. Admin/taminot: hammasi

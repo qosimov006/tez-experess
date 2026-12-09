@@ -1292,3 +1292,38 @@ input:focus, select:focus, textarea:focus {
   .app.role-courier .bn-item .ic { font-size: 20px; }
   .app.role-courier .bn-item.active { color: #fff; background: rgba(59, 130, 246, 0.15); }
 }
+
+/* ================= Harakat tarixi (timeline) ================= */
+.tl-sec { margin: 4px 0 14px; padding-top: 12px; border-top: 1px dashed var(--border); }
+.tl-h { font-size: 12px; font-weight: 700; color: var(--ink2); text-transform: uppercase; letter-spacing: .4px;
+  display: flex; align-items: center; gap: 6px; margin-bottom: 10px; }
+.tl { list-style: none; margin: 0; padding: 0; position: relative; }
+.tl-item { position: relative; display: flex; gap: 10px; padding-bottom: 12px; --tc: var(--ink3); }
+.tl-item:not(:last-child)::before { content: ''; position: absolute; left: 12px; top: 26px; bottom: 0;
+  width: 2px; background: var(--border); }
+.tl-dot { width: 26px; height: 26px; border-radius: 50%; flex-shrink: 0; display: grid; place-items: center;
+  color: var(--tc); background: color-mix(in srgb, var(--tc) 14%, var(--bg2)); border: 1.5px solid color-mix(in srgb, var(--tc) 45%, transparent); }
+.tl-item.now .tl-dot { background: var(--tc); color: #fff; border-color: var(--tc);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--tc) 18%, transparent); }
+.tl-body { min-width: 0; flex: 1; padding-top: 3px; }
+.tl-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.tl-top b { font-size: 13px; color: var(--ink); }
+.tl-item:not(.now) .tl-top b { font-weight: 600; color: var(--ink2); }
+.tl-time { font-size: 11px; color: var(--ink3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tl-place { font-size: 12px; color: var(--ink2); margin-top: 1px; }
+.tl-meta { font-size: 11px; color: var(--ink3); margin-top: 1px; }
+.tl-blue { --tc: #3b82f6; } .tl-yellow { --tc: var(--yellow); } .tl-purple { --tc: var(--purple); }
+.tl-cyan { --tc: #06b6d4; } .tl-orange { --tc: #f97316; } .tl-green { --tc: var(--green); }
+.tl-red { --tc: var(--red); } .tl-gray { --tc: #64748b; }
+.tl-empty { font-size: 12px; color: var(--ink3); padding: 6px 0; }
+.tl-more { background: none; border: none; color: var(--brand); font: inherit; font-size: 12px; font-weight: 600;
+  cursor: pointer; padding: 0 0 0 36px; margin-top: -4px; }
+.tl-add { margin-top: 4px; border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; background: var(--bg3); }
+.tl-add summary { cursor: pointer; font-size: 12.5px; font-weight: 700; color: var(--brand); list-style: none; display: flex; align-items: center; gap: 6px; }
+.tl-add summary::-webkit-details-marker { display: none; }
+.tl-add[open] summary { margin-bottom: 8px; }
+.tl-add-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; }
+.tl-add .mini-row { margin-bottom: 8px; }
+.tl-add .mini-row label { display: block; font-size: 11px; color: var(--ink3); margin-bottom: 3px; font-weight: 600; }
+.pc-tl { margin: 12px 0 0; }
+@media (max-width: 640px) { .tl-add-grid { grid-template-columns: 1fr; } }

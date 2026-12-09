@@ -1248,6 +1248,7 @@ function parcelCard(p) {
         </div>
         ${waiting && sched ? `<div class="pc-sched">${sched}${o.lunch ? `<div class="br-row"><span>Tushlik</span><b>${esc(o.lunch)}</b></div>` : ''}</div>` : ''}
       </div>` : ''}
+      ${p.track && p.track.length ? `<div class="tl-sec pc-tl"><div class="tl-h">${TRACK_ICON} Harakat tarixi</div>${trackTimeline(p.track, { compact: true })}</div>` : ''}
     </div>`;
 }
 
@@ -1309,13 +1310,13 @@ async function trackOrder() {
   try {
     const r = await fetch('/api/track?id=' + encodeURIComponent(id)).then(x => x.json());
     if (r.error) throw new Error(r.error);
-    const hist = r.history.map(h => `<div style="padding:10px;border-left:3px solid var(--brand);margin-bottom:8px;background:var(--bg3)"><div><b>${esc(h.status)}</b></div><div style="font-size:12px;color:var(--ink3)">${esc(h.time)}</div></div>`).join('');
+    const hist = trackTimeline(r.track || r.history.map(h => ({ event: h.status, time: h.time })));
     document.getElementById('track-result').innerHTML = `
       <div style="padding:16px;background:var(--bg3);border-radius:12px">
         <h3 style="margin-bottom:12px">${esc(r.code)} ${badgeFor(r.status)}</h3>
         <div style="font-size:13px;color:var(--ink3);margin-bottom:12px"><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M12 21s7-6.5 7-11.5a7 7 0 10-14 0C5 14.5 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.3"/></svg> ${esc(r.from)} → ${esc(r.to)}</div>
         <div style="font-size:13px;margin-bottom:12px"><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg> ${esc(r.product)} (${r.weight} kg)</div>
-        <h4 style="margin:14px 0 8px">Tarix:</h4>
+        <h4 style="margin:14px 0 8px">Harakat tarixi:</h4>
         ${hist}
       </div>
     `;

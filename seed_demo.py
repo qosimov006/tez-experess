@@ -282,6 +282,79 @@ def seed_operator_shifts(db, now, min_closed=5, days=10):
 
 
 # Demo ma'lumotlarni qo'shadi: kunlik buyurtmalar, operator smenalari, COD, kassa topshiriqlari.
+# Demo jo'natmalarga to'liq harakat tarixini yozadi: qabul → jo'natildi → saralash → filialga keldi → (kuryer) → yetkazildi.
+# Faqat "demo" belgili va hali harakat tarixi yo'q buyurtmalarga; qayta ishga tushirish xavfsiz.
+def seed_tracks(db, now):
+    branches = [b for b in db["dict"]["branches"] if b.get("active", True)]
+    by_code = {b["code"]: b for b in branches}
+    couriers = {u["id"]: u["name"] for u in db["users"] if u["role"] == "courier"}
+    label = lambda b: "%s - %s" % (b["code"], b["name"]) if b else ""
+    # Filialga kelgan jo'natmani o'sha filial operatori qabul qiladi
+    branch_ops = {}
+    for u in db["users"]:
+        if u["role"] == "operator" and u.get("branch"):
+            branch_ops.setdefault(u["branch"], u["name"])
+
+    def office(o):
+        m = (o.get("receiver_branch") or "").split(" ")[0]
+        return (by_code.get(m)
+                or next((b for b in branches if b.get("district") and b["district"] == o.get("receiver_district")), None)
+                or next((b for b in branches if b.get("region") == o.get("receiver_region")), None))
+
+    n = 0
+    for o in db["orders"]:
+        if not o.get("demo") or o.get("track"):
+            continue
+        rng = random.Random("track-%s" % o["code"])
+        h = {x["status"]: x for x in o.get("history", [])}
+        created = datetime.strptime(o["created"], "%Y-%m-%d %H:%M")
+        recv = office(o)
+        hub = None if o.get("sender_region") == o.get("receiver_region") else "Toshkent saralash markazi"
+        ops_name = o.get("created_by", "")
+        cname = couriers.get(o.get("courier_id"), "")
+        tr = [{"event": "Qabul qilindi", "time": o["created"], "place": o.get("sender_branch", ""), "by": ops_name}]
+        if "Yo'lda" in h:
+            t_way = datetime.strptime(h["Yo'lda"]["time"], "%Y-%m-%d %H:%M")
+            end = datetime.strptime(h["Yetkazildi"]["time"], "%Y-%m-%d %H:%M") if "Yetkazildi" in h else now
+            tr.append({"event": "Jo'natildi", "time": h["Yo'lda"]["time"], "place": o.get("sender_branch", ""),
+                       "by": h["Yo'lda"].get("by", ""), **({"note": "Mashina: %s" % o["vehicle"]} if o.get("vehicle") else {})})
+            span = max(0, (end - t_way).total_seconds() / 60)
+            steps = []
+            if hub:
+                steps.append(("Saralash markazida", hub, "Ombor xodimi", ""))
+            if "Yetkazildi" in h or span > 18 * 60:
+                recv_op = branch_ops.get(recv["code"], "Filial operatori") if recv else "Filial operatori"
+                steps.append(("Filialga yetib keldi", label(recv), recv_op, "Olib ketish uchun SMS yuborildi"))
+                if "Yetkazildi" in h and rng.random() < 0.35 and cname:
+                    steps.append(("Kuryerga berildi", "", recv_op, "Kuryer: %s" % cname))
+            # Bosqichlar jo'natish va yetkazish orasiga teng taqsimlanadi (hech biri hozirdan keyin bo'lmaydi)
+            for i, (ev, place, by, note) in enumerate(steps):
+                t = t_way + timedelta(minutes=span * (i + 1) / (len(steps) + 1) + rng.randint(-20, 20))
+                # Filial va kuryer bosqichlari ish vaqtiga (08:00–20:00) suriladi; saralash markazi 24 soat ishlaydi
+                if ev != "Saralash markazida":
+                    if t.hour < 8:
+                        t = t.replace(hour=8, minute=rng.randint(0, 59))
+                    elif t.hour >= 20:
+                        t = t.replace(hour=19, minute=rng.randint(0, 59))
+                t = min(max(t, t_way + timedelta(minutes=5)), end - timedelta(minutes=5), now)
+                if ev == "Saralash markazida" and span < 90 and "Yetkazildi" not in h:
+                    continue
+                tr.append({"event": ev, "time": t.strftime("%Y-%m-%d %H:%M"), "place": place, "by": by,
+                           **({"note": note} if note else {})})
+        if "Yetkazildi" in h:
+            tr.append({"event": "Yetkazildi", "time": h["Yetkazildi"]["time"],
+                       "place": label(recv) if not o.get("door_delivery") else o.get("address", ""),
+                       "by": h["Yetkazildi"].get("by", ""), "note": "Qabul qiluvchiga topshirildi"})
+        if "Bekor qilindi" in h:
+            x = h["Bekor qilindi"]
+            tr.append({"event": "Bekor qilindi", "time": x["time"], "place": "", "by": x.get("by", ""),
+                       **({"note": x.get("note") or x.get("reason")} if (x.get("note") or x.get("reason")) else {})})
+        tr.sort(key=lambda e: e["time"])
+        o["track"] = tr
+        n += 1
+    return n
+
+
 def main(argv):
     days = int(argv[0]) if argv else 120
     cfg = cloud.Config()
@@ -317,6 +390,9 @@ def main(argv):
         print("Operator smenalariga %d ta jo'natma qo'shildi" % op_orders)
     cods = seed_cod(db, now)
     hand = seed_handovers(db, now)
+    tracks = seed_tracks(db, now)
+    if tracks:
+        print("Harakat tarixi yozildi: %d ta jo'natma" % tracks)
     store.save(db)
     print("Qo'shildi: %d ta demo jo'natma (jami %d), %d tasiga COD%s" % (
         added, len(db["orders"]), cods, ", smena kassalari ham" if hand else ""))
