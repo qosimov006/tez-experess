@@ -37,10 +37,10 @@ STATUSES = ["Qabul qilindi", "Yo'lda", "Yetkazildi", "Bekor qilindi"]
 COURIER_STATUSES = ["Yo'lda", "Yetkazildi", "Bekor qilindi"]
 FINAL = ("Yetkazildi", "Bekor qilindi")
 PAYERS = ["Yuboruvchi", "Qabul qiluvchi"]
-ROLES = ["admin", "operator", "courier", "manager", "cashier", "customer", "taminot"]
+ROLES = ["admin", "operator", "courier", "manager", "cashier", "customer", "taminot", "sorter"]
 ROLE_LABELS = {"admin": "Administrator", "operator": "Operator", "courier": "Kuryer",
                "customer": "Mijoz", "manager": "Menejer", "cashier": "Kassir",
-               "taminot": "Ta'minotchi"}
+               "taminot": "Ta'minotchi", "sorter": "Saralash xodimi"}
 ROLE_CAN = {
     "admin":    {"orders.read": True, "orders.write": True, "users.manage": True, "dict.manage": True, "finance": True, "complaints": True, "export": True, "reports": True, "audit": True, "supply.manage": True},
     "operator": {"orders.read": True, "orders.write": True, "complaints": True, "reports": True, "supply.request": True},
@@ -49,6 +49,7 @@ ROLE_CAN = {
     "cashier":  {"orders.read": True, "finance": True, "reports": True},
     "customer": {},
     "taminot":  {"supply.manage": True, "supply.deliver": True},
+    "sorter":   {"orders.read": True, "hub.sort": True},   # saralash markazi xodimi
 }
 
 SUPPLY_STATUSES = ["Yuborildi", "Qabul qilindi", "Yo'lda", "Yetkazildi", "Bekor qilindi"]
@@ -295,9 +296,9 @@ def pickup_office(db, o):
 # ------ Harakat tarixi (jo'natma qayerdan qayerga, qachon o'tgani) ------
 # Har bir bosqich: {"event", "time", "place", "by", "note"}. Holat o'zgarganda o'zi yoziladi,
 # oraliq bosqichlarni (saralash, filialga keldi, kuryerga berildi) xodim qo'lda qo'shadi.
-TRACK_EVENTS = ["Qabul qilindi", "Jo'natildi", "Saralash markazida", "Filialga yetib keldi",
+TRACK_EVENTS = ["Qabul qilindi", "Jo'natildi", "Saralash markazida", "Markazdan jo'natildi", "Filialga yetib keldi",
                 "Kuryerga berildi", "Yetkazildi", "Bekor qilindi", "Izoh"]
-MANUAL_TRACK_EVENTS = ["Saralash markazida", "Filialga yetib keldi", "Kuryerga berildi", "Izoh"]
+MANUAL_TRACK_EVENTS = ["Saralash markazida", "Markazdan jo'natildi", "Filialga yetib keldi", "Kuryerga berildi", "Izoh"]
 STATUS_TRACK_EVENT = {"Qabul qilindi": "Qabul qilindi", "Yo'lda": "Jo'natildi",
                       "Yetkazildi": "Yetkazildi", "Bekor qilindi": "Bekor qilindi"}
 
@@ -316,6 +317,23 @@ def hub_label(h):
 def hub_for_region(db, region):
     hubs = db["dict"].get("hubs", [])
     return next((h for h in hubs if region in h.get("regions", [])), hubs[0] if hubs else None)
+
+
+# Saralash xodimi ishlaydigan markaz (foydalanuvchidagi "hub" kodi bo'yicha).
+def hub_of_user(db, u):
+    return next((h for h in db["dict"].get("hubs", []) if h["code"] == u.get("hub")), None)
+
+
+# Jo'natma shu markaz orqali o'tadimi: viloyatlararo va qabul qiluvchi viloyati markazga tegishli,
+# yoki harakat tarixida shu markaz bor.
+def via_hub(db, o, h):
+    if not h:
+        return False
+    lbl = hub_label(h)
+    if any(t.get("place") == lbl or t.get("hub") == lbl for t in (o.get("track") or [])):
+        return True
+    return (o.get("receiver_region") in h.get("regions", [])
+            and o.get("sender_region") != o.get("receiver_region"))
 
 
 # Jo'natma oxirida qayerga boradi: eshikkacha bo'lsa manzil, aks holda olib ketiladigan ofis.
@@ -359,6 +377,8 @@ def parcel_location(db, o):
             return "%s ofisiga yetib keldi — olib ketish mumkin" % (ev.get("place") or "Qabul qiluvchi")
         if ev["event"] == "Saralash markazida":
             return "Saralash markazida%s" % (" (%s)" % ev["place"] if ev.get("place") else "")
+        if ev["event"] == "Markazdan jo'natildi":
+            return "Saralash markazidan %s filialiga jo'natildi" % (ev.get("place") or "qabul qiluvchi")
         if ev["event"] == "Kuryerga berildi":
             return "Kuryerda: manzilga yetkazilmoqda%s" % (" (%s)" % ev["note"] if ev.get("note") else "")
     sb = find_branch(db, branch_code_of(o.get("sender_branch")))
@@ -673,6 +693,10 @@ def visible(u, o):
         return o.get("courier_id") == u["id"]
     if u["role"] == "customer":
         return u.get("phone") in (o.get("sender_phone"), o.get("receiver_phone"))
+    if u["role"] == "sorter":
+        return via_hub(DB, o, hub_of_user(DB, u))
+    if u["role"] == "taminot":
+        return False
     b = u.get("branch")
     if not b:
         return o.get("created_by_id") == u["id"]
@@ -684,6 +708,7 @@ def visible(u, o):
 def public_user(u):
     d = {k: u.get(k) for k in ("id", "username", "role", "name", "phone", "active", "created", "branch")}
     d["branches"] = u.get("branches") or []
+    d["hub"] = u.get("hub", "")
     d["shift"] = shift_state(DB, u) if u["role"] in ("operator", "admin", "manager", "cashier") else None
     d["debt"] = operator_debt(DB, u["id"]) if u["role"] == "operator" else 0
     d["role_label"] = ROLE_LABELS.get(u["role"], u["role"])
@@ -1542,9 +1567,16 @@ class Handler(BaseHTTPRequestHandler):
 
             # ------ harakat tarixiga qo'lda bosqich qo'shish (saralash, filialga keldi, kuryerga berildi, izoh) ------
             if method == "POST" and sub == "/track":
-                u = self.need("admin", "manager", "operator", "courier")
+                u = self.need("admin", "manager", "operator", "courier", "sorter")
                 if not u:
                     return
+                if u["role"] == "sorter":
+                    my_hub = hub_of_user(db, u)
+                    if not my_hub or not via_hub(db, o, my_hub):
+                        return self.err(403, "Bu jo'natma sizning markazingiz orqali o'tmaydi")
+                    if self.body().get("event") not in ("Saralash markazida", "Markazdan jo'natildi", "Izoh"):
+                        return self.err(403, "Saralash xodimi faqat markazga qabul qiladi va filialga jo'natadi")
+                    self.body()["hub"] = my_hub["code"]
                 if u["role"] == "courier" and o.get("courier_id") != u["id"]:
                     return self.err(403, "Bu buyurtma sizga biriktirilmagan")
                 if u["role"] in ("operator", "manager") and not visible(u, o):
@@ -1573,7 +1605,16 @@ class Handler(BaseHTTPRequestHandler):
                     place = clean_text(d.get("place"), "place", required=False)
                 if ev == "Izoh" and not note:
                     return self.err(400, "Izoh matnini yozing")
-                track_add(db, o, ev, place, u["name"], note)
+                if ev == "Markazdan jo'natildi":
+                    if not code:
+                        return self.err(400, "Qaysi filialga jo'natilishini tanlang")
+                    hub_code = str(d.get("hub") or "").strip()
+                    h = next((x for x in db["dict"].get("hubs", []) if x["code"] == hub_code), None) \
+                        or hub_for_region(db, o.get("receiver_region"))
+                    track_add(db, o, ev, place, u["name"], note)
+                    o["track"][-1]["hub"] = hub_label(h)
+                else:
+                    track_add(db, o, ev, place, u["name"], note)
                 audit(db, u, "harakat qo'shildi", "%s: %s%s" % (o["code"], ev, (" — " + place) if place else ""), self.ip())
                 save_db(db)
                 return self.send_json(200, order_view(o, db))
@@ -1697,6 +1738,11 @@ class Handler(BaseHTTPRequestHandler):
             phone = norm_phone(d.get("phone")) if d.get("phone") else ""
             nu = make_user(db["next_user"], username, pw, role, name, phone, temp_password=pw)
             nu["branch"] = branch_code_of(d.get("branch"))
+            if role == "sorter":
+                hub = str(d.get("hub") or "").strip()
+                if not any(h["code"] == hub for h in db["dict"].get("hubs", [])):
+                    return self.err(400, "Saralash markazini tanlang")
+                nu["hub"], nu["branch"] = hub, ""
             if role == "manager" and isinstance(d.get("branches"), list):
                 nu["branches"] = [branch_code_of(b) for b in d["branches"] if branch_code_of(b)]
             db["next_user"] += 1
@@ -1722,6 +1768,10 @@ class Handler(BaseHTTPRequestHandler):
                     u["phone"] = norm_phone(d["phone"]) or ""
                 if "branch" in d:
                     u["branch"] = branch_code_of(d["branch"])
+                if "hub" in d and u["role"] == "sorter":
+                    if not any(h["code"] == d["hub"] for h in db["dict"].get("hubs", [])):
+                        return self.err(400, "Saralash markazi topilmadi")
+                    u["hub"] = d["hub"]
                 if "branches" in d:
                     # Menejer uchun bir nechta filial
                     raw = d["branches"] if isinstance(d["branches"], list) else []
@@ -1747,6 +1797,51 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(200, {"ok": True})
 
         # ------ mijozlar ------
+        # ------ saralash xodimi paneli: o'z markaziga kelayotgan, markazdagi va bugun jo'natilgan jo'natmalar ------
+        if method == "GET" and path == "/api/sorter":
+            u = self.need("sorter", "admin")
+            if not u:
+                return
+            h = hub_of_user(db, u) if u["role"] == "sorter" else \
+                next((x for x in db["dict"].get("hubs", []) if x["code"] == q.get("hub", [""])[0]), None) \
+                or (db["dict"].get("hubs") or [None])[0]
+            if not h:
+                return self.err(400, "Sizga saralash markazi biriktirilmagan. Admin bilan bog'laning")
+            lbl, today = hub_label(h), now()[:10]
+            recent = (datetime.now() - timedelta(days=3)).strftime("%Y-%m-%d %H:%M")
+            incoming, here, sent, accepted_today, stale = [], [], [], 0, 0
+            for o in db["orders"]:
+                if not via_hub(db, o, h):
+                    continue
+                tr = order_track(db, o)
+                at_hub = [t for t in tr if t["event"] == "Saralash markazida" and t.get("place") == lbl]
+                out_ev = [t for t in tr if t["event"] == "Markazdan jo'natildi" and t.get("hub") == lbl]
+                if at_hub and at_hub[-1]["time"][:10] == today:
+                    accepted_today += 1
+                if out_ev and out_ev[-1]["time"][:10] == today:
+                    v = order_view(o, db); v["sent_at"] = out_ev[-1]["time"]; v["sent_to"] = out_ev[-1].get("place", "")
+                    sent.append(v)
+                if o["status"] in FINAL:
+                    continue
+                last = tr[-1]["event"] if tr else ""
+                if at_hub and tr[-1] is at_hub[-1]:
+                    v = order_view(o, db); v["arrived"] = at_hub[-1]["time"]
+                    v["suggest_branch"] = branch_label(pickup_office(db, o))
+                    here.append(v)
+                elif (o["status"] == "Yo'lda" and last == "Jo'natildi" and not at_hub
+                      and o.get("receiver_region") in h.get("regions", [])):
+                    # 3 kundan eski "yo'lda" jo'natmalar kelayotganlar ro'yxatini to'ldirib yubormasin — faqat soni
+                    if tr[-1]["time"] < recent:
+                        stale += 1
+                        continue
+                    v = order_view(o, db); v["sent_from"] = tr[-1]["time"]
+                    incoming.append(v)
+            here.sort(key=lambda x: x["arrived"])
+            incoming.sort(key=lambda x: x["sent_from"])
+            sent.sort(key=lambda x: x["sent_at"], reverse=True)
+            return self.send_json(200, {"hub": dict(h, label=lbl), "incoming": incoming, "here": here, "sent": sent,
+                                        "accepted_today": accepted_today, "stale": stale, "now": now()})
+
         # ------ saralash markazlari: har birida hozir turgan jo'natmalar va bugungi oqim ------
         if method == "GET" and path == "/api/hubs":
             u = self.need("admin", "manager", "operator")
@@ -2221,7 +2316,7 @@ class Handler(BaseHTTPRequestHandler):
                     mbs = manager_branches(u)
                     if mbs and r.get("branch") not in mbs:
                         continue
-                if u["role"] in ("courier", "cashier", "customer"):
+                if u["role"] in ("courier", "cashier", "customer", "sorter"):
                     continue
                 for h in r.get("history", [])[-3:]:
                     st = h["status"]

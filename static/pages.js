@@ -52,12 +52,14 @@ PAGES.couriers = async () => {
 PAGES.users = async () => {
   const list = await api('/users');
   state.users = list;
-  const roleBadge = { admin: 'red', manager: 'purple', operator: 'blue', cashier: 'yellow', courier: 'green', customer: 'gray', taminot: 'blue' };
+  const roleBadge = { admin: 'red', manager: 'purple', operator: 'blue', cashier: 'yellow', courier: 'green', customer: 'gray', taminot: 'blue', sorter: 'purple' };
   const rows = list.map(u => {
     let branchInfo = '—';
     if (u.role === 'manager') {
       const n = (u.branches || []).length;
       branchInfo = n ? `<span class="badge purple">${n} ta filial</span>` : '<span style="color:var(--ink3)">yo\'q</span>';
+    } else if (u.role === 'sorter') {
+      branchInfo = u.hub ? `<span class="badge purple">${esc(u.hub)} markazi</span>` : `<span style="color:var(--ink3)">yo'q</span>`;
     } else if (u.branch) {
       branchInfo = `<span class="mono">${esc(u.branch)}</span>`;
     }
@@ -122,8 +124,14 @@ async function editUser(id) {
     ${!u ? `<div class="form-row"><label>Login</label><input id="u-user"></div>` : ''}
     <div class="form-row"><label>Telefon</label><input id="u-phone" type="tel" data-phone value="${esc(fmtPhone(u?.phone))}" placeholder="+998 90 123 45 67"></div>
     <div class="form-row"><label>Rol</label><select id="u-role" onchange="toggleBranches()">
-      ${['admin','manager','operator','cashier','courier','taminot','customer'].map(r => `<option value="${r}" ${u?.role===r?'selected':''}>${r}</option>`).join('')}
+      ${[['admin','Administrator'],['manager','Menejer'],['operator','Operator'],['cashier','Kassir'],['courier','Kuryer'],['sorter','Saralash xodimi'],['taminot',"Ta'minotchi"],['customer','Mijoz']]
+        .map(([r, l]) => `<option value="${r}" ${u?.role===r?'selected':''}>${l}</option>`).join('')}
     </select></div>
+
+    <div class="form-row" id="hub-row" style="${u?.role==='sorter'?'':'display:none'}">
+      <label>Saralash markazi</label>
+      <select id="u-hub">${(state.dict.hubs || []).map(h => `<option value="${esc(h.code)}" ${u?.hub===h.code?'selected':''}>${esc(h.code)} - ${esc(h.name)}</option>`).join('')}</select>
+    </div>
 
     <div class="form-row" id="single-branch-row" style="${!u || u.role==='manager' || NO_BRANCH_ROLES.includes(u.role) ? 'display:none' : ''}">
       <label>Filial (kod)</label>
@@ -149,13 +157,14 @@ async function editUser(id) {
   `);
 }
 
-const NO_BRANCH_ROLES = ['admin', 'cashier', 'taminot', 'customer'];
+const NO_BRANCH_ROLES = ['admin', 'cashier', 'taminot', 'customer', 'sorter'];
 
 // Rolga qarab filial maydonini ko'rsatadi: menejerga bir nechta filial, operatorga bitta, admin/kassirga yo'q.
 function toggleBranches() {
   const r = document.getElementById('u-role').value;
   document.getElementById('single-branch-row').style.display = r === 'manager' || NO_BRANCH_ROLES.includes(r) ? 'none' : '';
   document.getElementById('multi-branch-row').style.display = r === 'manager' ? '' : 'none';
+  document.getElementById('hub-row').style.display = r === 'sorter' ? '' : 'none';
 }
 window.toggleBranches = toggleBranches;
 
@@ -176,6 +185,7 @@ async function saveUser(id) {
     body.branch = NO_BRANCH_ROLES.includes(role) ? '' : document.getElementById('u-branch').value;
     body.branches = [];
   }
+  if (role === 'sorter') body.hub = document.getElementById('u-hub').value;
   if (!id) body.username = document.getElementById('u-user').value;
   try {
     if (id) await api('/users/' + id, { method: 'PUT', body: JSON.stringify(body) });
@@ -1856,3 +1866,173 @@ PAGES.hubs = async () => {
     </div>
     <div class="hb-grid" style="margin-top:16px">${hubs.map(card).join('')}</div>`;
 };
+
+// ================= Saralash xodimi paneli =================
+// Saralash xodimi o'z markazida ishlaydi:
+//   1) "Kelayotgan" — filialdan jo'natilgan, markazga hali yetib kelmagan jo'natmalar → "Qabul qilish"
+//   2) "Markazda" — saralanayotgan jo'natmalar, viloyat bo'yicha guruhlangan → filialni tanlab "Jo'natish"
+//   3) "Bugun jo'natilgan" — bugun markazdan filiallarga chiqib ketganlar
+// Shtrix-kod maydoni: kodni skanerlash/yozish bilan qabul qilish yoki jo'natishga tez o'tish.
+PAGES.sort = async () => {
+  const d = await api('/sorter');
+  state.sortData = d;
+  state.orders = [...d.incoming, ...d.here, ...d.sent];   // viewOrder shu ro'yxatdan topadi
+  const tab = state.sortTab || (d.incoming.length ? 'in' : 'here');
+  const h = d.hub;
+  const late = d.here.filter(o => Date.now() - new Date(o.arrived.replace(' ', 'T') + ':00') > 24 * 3600000).length;
+  const brs = (await api('/dict').catch(() => state.dict || {})).branches || [];
+  state.dict = state.dict || { branches: brs };
+
+  const inRows = d.incoming.map(o => `
+    <div class="so-row" id="so-${o.id}">
+      <div class="so-main" onclick="viewOrder(${o.id})">
+        <div class="so-l1"><span class="mono">${esc(o.code)}</span><span class="so-route">${esc((o.sender_branch || '').replace(/^\d+ - /, ''))} → ${esc(o.receiver_region || '')}</span></div>
+        <div class="so-l2">${esc(o.product || '')}${o.weight ? ' · ' + o.weight + ' kg' : ''}${o.vehicle ? ' · ' + esc(o.vehicle) : ''} · jo'natilgan ${hoursAgo(o.sent_from)} oldin</div>
+      </div>
+      <button class="btn btn-primary btn-sm" onclick="sortAccept(${o.id}, this)">${DI.ok || ''} Qabul qilish</button>
+    </div>`).join('');
+
+  // Markazdagilar: qabul qiluvchi viloyati bo'yicha guruh
+  const groups = {};
+  d.here.forEach(o => (groups[o.receiver_region || '—'] = groups[o.receiver_region || '—'] || []).push(o));
+  const hereHtml = Object.keys(groups).sort().map(reg => {
+    const opts = brs.filter(b => b.active !== false && b.region === reg);
+    const rows = groups[reg].map(o => {
+      const sug = (o.suggest_branch || '').split(' ')[0];
+      const old = Date.now() - new Date(o.arrived.replace(' ', 'T') + ':00') > 24 * 3600000;
+      return `
+      <div class="so-row" id="so-${o.id}">
+        <div class="so-main" onclick="viewOrder(${o.id})">
+          <div class="so-l1"><span class="mono">${esc(o.code)}</span><span class="so-route">${esc(o.receiver_district || o.receiver_region || '')}</span>
+            <span class="hb-age${old ? ' late' : ''}" style="position:static;transform:none">${hoursAgo(o.arrived)}</span></div>
+          <div class="so-l2">${esc(o.receiver_name)} · ${esc(o.product || '')}${o.weight ? ' · ' + o.weight + ' kg' : ''}</div>
+        </div>
+        <select class="so-sel" id="sd-${o.id}" onclick="event.stopPropagation()">
+          ${(opts.length ? opts : brs).map(b => `<option value="${esc(b.code)}"${b.code === sug ? ' selected' : ''}>${esc(b.code)} - ${esc(b.name)}</option>`).join('')}
+        </select>
+        <button class="btn btn-green btn-sm" onclick="sortDispatch(${o.id}, this)">Jo'natish →</button>
+      </div>`;
+    }).join('');
+    return `<div class="so-group">
+      <div class="so-gh"><b>${esc(reg)}</b><span class="badge gray">${groups[reg].length}</span>
+        <button class="btn btn-outline btn-sm" onclick="sortDispatchGroup(${JSON.stringify(groups[reg].map(o => o.id))}, this)">Guruhni jo'natish</button></div>
+      ${rows}</div>`;
+  }).join('');
+
+  const sentRows = d.sent.map(o => `
+    <div class="so-row" onclick="viewOrder(${o.id})" style="cursor:pointer">
+      <div class="so-main">
+        <div class="so-l1"><span class="mono">${esc(o.code)}</span><span class="so-route">→ ${esc(o.sent_to || '')}</span></div>
+        <div class="so-l2">${esc(o.receiver_name)} · ${esc(o.receiver_region || '')}</div>
+      </div>
+      <span class="so-time">${esc((o.sent_at || '').slice(11))}</span>
+    </div>`).join('');
+
+  const empty = t => `<div class="hb-empty">${t}</div>`;
+  return `
+    <div class="card so-hero">
+      <div class="hb-head">
+        <span class="hb-code">${esc(h.code)}</span>
+        <div class="hb-title"><b>${esc(h.name)}</b><div class="hb-addr">${DI.map || ''} ${esc(h.address || '')} · ${esc(h.phone || '')}</div></div>
+        <span class="badge ${h.hours === '24/7' ? 'green' : 'blue'}">${esc(h.hours || '')}</span>
+      </div>
+      <div class="hb-regs" style="margin-top:10px">${(h.regions || []).map(r => `<span class="hb-reg">${esc(r)}</span>`).join('')}</div>
+    </div>
+    <div class="stats-row dash-stats" style="margin-top:16px">
+      <div class="stat y"><div class="stat-top"><div class="stat-ic">${SVG('<rect x="3" y="7" width="13" height="8" rx="1.5"/><path d="M16 9h3l2 4"/><circle cx="7.5" cy="18" r="2"/><circle cx="17.5" cy="18" r="2"/>')}</div></div><div class="val">${d.incoming.length}</div><div class="lbl">Kelayotgan</div></div>
+      <div class="stat"><div class="stat-top"><div class="stat-ic">${DI.box || ''}</div></div><div class="val">${d.here.length}</div><div class="lbl">Markazda</div></div>
+      <div class="stat g"><div class="stat-top"><div class="stat-ic">${DI.ok || ''}</div></div><div class="val">${d.accepted_today}</div><div class="lbl">Bugun qabul qilindi</div></div>
+      <div class="stat"><div class="stat-top"><div class="stat-ic">${SVG('<path d="M14 14h7"/><path d="M18 11l3 3-3 3"/><path d="M3 21V8l9-5 9 5"/>')}</div></div><div class="val">${d.sent.length}</div><div class="lbl">Bugun jo'natildi</div></div>
+      <div class="stat ${late ? 'r' : ''}"><div class="stat-top"><div class="stat-ic">${SVG('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>')}</div></div><div class="val">${late}</div><div class="lbl">1 kundan ortiq turibdi</div></div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <div class="so-scan">
+        ${SVG('<path d="M4 6v12M7 6v12M11 6v12M14 6v12M18 6v12M20 6v12"/>')}
+        <input id="so-code" placeholder="Shtrix-kod yoki TEZ-kodni skanerlang / yozing va Enter bosing" onkeydown="if(event.key==='Enter')sortScan()">
+        <button class="btn btn-primary" onclick="sortScan()">Topish</button>
+      </div>
+      <div class="so-tabs">
+        <button class="${tab === 'in' ? 'on' : ''}" onclick="state.sortTab='in';renderPage()">Kelayotgan <span>${d.incoming.length}</span></button>
+        <button class="${tab === 'here' ? 'on' : ''}" onclick="state.sortTab='here';renderPage()">Markazda <span>${d.here.length}</span></button>
+        <button class="${tab === 'sent' ? 'on' : ''}" onclick="state.sortTab='sent';renderPage()">Bugun jo'natilgan <span>${d.sent.length}</span></button>
+      </div>
+      <div class="so-body">
+        ${tab === 'in' && d.stale ? `<div class="so-stale">${SVG('<path d="M12 3l10 18H2L12 3z"/><path d="M12 10v4"/><path d="M12 17h.01"/>')} Yana <b>${d.stale} ta</b> jo'natma 3 kundan beri yo'lda, markazga yetib kelmagan — admin bilan tekshiring</div>` : ''}
+        ${tab === 'in' ? (d.incoming.length ? `<div class="so-bulk"><span>Filiallardan markazga yo'lda: ${d.incoming.length} ta</span>
+            <button class="btn btn-outline btn-sm" onclick="sortAcceptAll(this)">Hammasini qabul qilish</button></div>${inRows}` : empty("Hozir markazga kelayotgan jo'natma yo'q"))
+        : tab === 'here' ? (hereHtml || empty("Markazda saralanadigan jo'natma yo'q"))
+        : (sentRows || empty("Bugun hali jo'natilmagan"))}
+      </div>
+    </div>`;
+};
+
+// Jo'natmani markazga qabul qiladi ("Saralash markazida" bosqichi).
+async function sortAccept(id, btn) {
+  if (btn) btn.disabled = true;
+  try {
+    await api('/orders/' + id + '/track', { method: 'POST', body: JSON.stringify({ event: 'Saralash markazida' }) });
+    toast('Markazga qabul qilindi', 'success');
+    renderPage();
+  } catch (e) { if (btn) btn.disabled = false; toast(e.message, 'error'); }
+}
+
+// Kelayotganlarning hammasini qabul qiladi.
+async function sortAcceptAll(btn) {
+  const ids = state.sortData.incoming.map(o => o.id);
+  if (!confirm(`${ids.length} ta jo'natmani markazga qabul qilasizmi?`)) return;
+  btn.disabled = true;
+  let ok = 0;
+  for (const id of ids) {
+    try { await api('/orders/' + id + '/track', { method: 'POST', body: JSON.stringify({ event: 'Saralash markazida' }) }); ok++; } catch (e) { /* keyingisiga o'tamiz */ }
+  }
+  toast(`${ok} ta jo'natma qabul qilindi`, 'success');
+  state.sortTab = 'here';
+  renderPage();
+}
+
+// Jo'natmani tanlangan filialga jo'natadi ("Markazdan jo'natildi" bosqichi).
+async function sortDispatch(id, btn, silent) {
+  const branch = document.getElementById('sd-' + id)?.value;
+  if (!branch) return toast('Filialni tanlang', 'error');
+  if (btn) btn.disabled = true;
+  try {
+    await api('/orders/' + id + '/track', { method: 'POST', body: JSON.stringify({ event: "Markazdan jo'natildi", branch }) });
+    if (!silent) { toast("Filialga jo'natildi", 'success'); renderPage(); }
+    return true;
+  } catch (e) { if (btn) btn.disabled = false; toast(e.message, 'error'); return false; }
+}
+
+// Bir viloyatga boradigan hamma jo'natmalarni (har biri o'z tanlangan filialiga) jo'natadi.
+async function sortDispatchGroup(ids, btn) {
+  if (!confirm(`${ids.length} ta jo'natmani filiallarga jo'natasizmi?`)) return;
+  btn.disabled = true;
+  let ok = 0;
+  for (const id of ids) if (await sortDispatch(id, null, true)) ok++;
+  toast(`${ok} ta jo'natma jo'natildi`, 'success');
+  renderPage();
+}
+
+// Shtrix-kod / kod bo'yicha topadi: kelayotgan bo'lsa qabul qiladi, markazda bo'lsa o'sha qatorga olib boradi.
+async function sortScan() {
+  const raw = document.getElementById('so-code').value.trim().toUpperCase();
+  if (!raw) return;
+  const d = state.sortData;
+  const m = o => o.code === raw || o.barcode === raw.replace(/\s/g, '') || o.code === 'TEZ-' + raw.padStart(5, '0');
+  const inc = d.incoming.find(m), here = d.here.find(m), sent = d.sent.find(m);
+  document.getElementById('so-code').value = '';
+  if (inc) return sortAccept(inc.id);
+  if (here) {
+    state.sortTab = 'here';
+    await renderPage();
+    const row = document.getElementById('so-' + here.id);
+    if (row) { row.scrollIntoView({ block: 'center' }); row.classList.add('so-hit'); document.getElementById('sd-' + here.id)?.focus(); }
+    return toast(`${here.code} markazda — filialni tanlab jo'nating`, 'success');
+  }
+  if (sent) return toast(`${sent.code} bugun ${sent.sent_to} ga jo'natilgan`, 'success');
+  toast("Bu jo'natma markazingiz ro'yxatida yo'q", 'error');
+}
+window.sortAccept = sortAccept;
+window.sortAcceptAll = sortAcceptAll;
+window.sortDispatch = sortDispatch;
+window.sortDispatchGroup = sortDispatchGroup;
+window.sortScan = sortScan;

@@ -268,6 +268,9 @@ function renderLogin(err = '') {
             <button class="demo-btn" onclick="toggleRoleList('cashier', this)"><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="2" y="7" width="20" height="11" rx="2"/><circle cx="12" cy="12.5" r="3"/></svg> Kassir</button>
             <button class="demo-btn" onclick="toggleRoleList('taminot', this)"><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg> Ta'minot</button>
           </div>
+          <div class="demo-row" style="margin-top:8px;grid-template-columns:1fr">
+            <button class="demo-btn" style="grid-column:1/-1" onclick="toggleRoleList('sorter', this)"><svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M3 21V8l9-5 9 5v13"/><path d="M7 21v-8h10v8"/><path d="M7 17h10"/></svg> Saralash markazi</button>
+          </div>
           <div id="role-list-panel"></div>
         </div>
       </div>
@@ -296,6 +299,7 @@ function renderLogin(err = '') {
 let _demoLogins = null;
 let _openRole = null;
 const ROLE_LIST_LABEL = {
+  sorter: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M3 21V8l9-5 9 5v13"/><path d="M7 21v-8h10v8"/><path d="M7 17h10"/></svg> Saralash xodimlari',
   operator: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="2.5" y="7.5" width="19" height="12" rx="2"/><path d="M8 7.5V5.5a2 2 0 012-2h4a2 2 0 012 2v2"/><path d="M2.5 12.5h19"/></svg> Operatorlar', courier: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="3" y="7" width="13" height="8" rx="1.5"/><path d="M16 9h3l2 4"/><circle cx="7.5" cy="18" r="2"/><circle cx="17.5" cy="18" r="2"/></svg> Kuryerlar', manager: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="4" y="2" width="16" height="20" rx="1"/><path d="M9 7h1M14 7h1M9 11h1M14 11h1M9 15h1M14 15h1"/><path d="M10 22v-4h4v4"/></svg> Menejerlar',
   cashier: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="2" y="7" width="20" height="11" rx="2"/><circle cx="12" cy="12.5" r="3"/></svg> Kassirlar', taminot: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg> Ta\'minotchilar',
 };
@@ -563,6 +567,11 @@ const MENUS = {
     { k: 'feed', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M12 3a4 4 0 00-4 4v3.5c0 1-.4 2-1.1 2.7L5 15.5h14l-1.9-2.3A4 4 0 0116 10.5V7a4 4 0 00-4-4z"/><path d="M9.5 18.5a2.5 2.5 0 005 0"/></svg>', l: 'Lenta' },
   ],
 
+  sorter: [
+    { k: 'sort', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M3 21V8l9-5 9 5v13"/><path d="M7 21v-8h10v8"/><path d="M7 17h10"/></svg>', l: 'Saralash paneli' },
+    { k: 'feed', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M12 3a4 4 0 00-4 4v3.5c0 1-.4 2-1.1 2.7L5 15.5h14l-1.9-2.3A4 4 0 0116 10.5V7a4 4 0 00-4-4z"/><path d="M9.5 18.5a2.5 2.5 0 005 0"/></svg>', l: 'Lenta' },
+    { k: 'settings', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 00-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 00-2-1.2L14 2h-4l-.5 2.6a7 7 0 00-2 1.2l-2.4-1-2 3.4 2 1.6A7 7 0 005 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.4-1c.6.5 1.3.9 2 1.2L10 22h4l.5-2.6c.7-.3 1.4-.7 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z"/></svg>', l: 'Sozlamalar' },
+  ],
   taminot: [
     { k: 'supply-inbox', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>', l: "Kelgan so'rovlar" },
     { k: 'supply-catalog', i: '<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 3h6v3H9z"/><path d="M8.5 11h7M8.5 15h7"/></svg>', l: 'Katalog' },
@@ -1119,6 +1128,7 @@ const TRACK_STYLE = {
   'Qabul qilindi':       { c: 'blue',   p: '<path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/>' },
   "Jo'natildi":          { c: 'yellow', p: '<rect x="3" y="7" width="13" height="8" rx="1.5"/><path d="M16 9h3l2 4"/><circle cx="7.5" cy="18" r="2"/><circle cx="17.5" cy="18" r="2"/>' },
   'Saralash markazida':  { c: 'purple', p: '<path d="M3 21V8l9-5 9 5v13"/><path d="M7 21v-8h10v8"/><path d="M7 17h10"/>' },
+  "Markazdan jo'natildi":{ c: 'indigo', p: '<path d="M3 21V8l9-5 9 5v13"/><path d="M14 14h7"/><path d="M18 11l3 3-3 3"/>' },
   'Filialga yetib keldi':{ c: 'cyan',   p: '<rect x="4" y="2" width="16" height="20" rx="1"/><path d="M9 7h1M14 7h1M9 11h1M14 11h1M9 15h1M14 15h1"/><path d="M10 22v-4h4v4"/>' },
   'Kuryerga berildi':    { c: 'orange', p: '<circle cx="12" cy="7" r="4"/><path d="M5 21c0-4 3-7 7-7s7 3 7 7"/>' },
   'Yetkazildi':          { c: 'green',  p: '<path d="M5 12.5l4.5 4.5L19 7"/>' },
@@ -1156,7 +1166,7 @@ function trackAddForm(o) {
     <div class="tl-add-grid">
       <div class="mini-row"><label>Bosqich</label>
         <select id="tr-ev" onchange="trackFormToggle()">
-          <option>Filialga yetib keldi</option><option>Saralash markazida</option><option>Kuryerga berildi</option><option>Izoh</option>
+          <option>Filialga yetib keldi</option><option>Saralash markazida</option><option>Markazdan jo'natildi</option><option>Kuryerga berildi</option><option>Izoh</option>
         </select></div>
       <div class="mini-row" id="tr-br-row"><label>Joy (filial)</label>
         <select id="tr-br"><option value="">— tanlanmagan —</option>${brs.map(b => `<option value="${esc(b.code)}"${b.code === recvCode ? ' selected' : ''}>${esc(b.code)} - ${esc(b.name)}</option>`).join('')}</select></div>
@@ -1171,7 +1181,7 @@ function trackAddForm(o) {
 // Bosqich turiga qarab joy maydonini almashtiradi: filial, saralash markazi yoki joysiz.
 function trackFormToggle() {
   const ev = document.getElementById('tr-ev').value;
-  document.getElementById('tr-br-row').style.display = ev === 'Filialga yetib keldi' ? '' : 'none';
+  document.getElementById('tr-br-row').style.display = ev === 'Filialga yetib keldi' || ev === "Markazdan jo'natildi" ? '' : 'none';
   document.getElementById('tr-hub-row').style.display = ev === 'Saralash markazida' ? '' : 'none';
 }
 window.trackFormToggle = trackFormToggle;
@@ -1183,7 +1193,7 @@ async function addTrackStep(id) {
   btn.disabled = true;
   const ev = document.getElementById('tr-ev').value;
   const body = { event: ev, note: document.getElementById('tr-note').value.trim() };
-  if (ev === 'Filialga yetib keldi') body.branch = document.getElementById('tr-br').value;
+  if (ev === 'Filialga yetib keldi' || ev === "Markazdan jo'natildi") body.branch = document.getElementById('tr-br').value;
   if (ev === 'Saralash markazida') body.hub = document.getElementById('tr-hub').value;
   try {
     const o = await api('/orders/' + id + '/track', { method: 'POST', body: JSON.stringify(body) });

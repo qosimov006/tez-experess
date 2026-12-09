@@ -1362,3 +1362,42 @@ input:focus, select:focus, textarea:focus {
   .hb-grid { grid-template-columns: 1fr; }
   .hb-stats { grid-template-columns: repeat(2, 1fr); }
 }
+
+/* ================= Saralash xodimi paneli ================= */
+.tl-indigo { --tc: #6366f1; }
+.so-hero { padding: 16px; }
+.so-scan { display: flex; gap: 10px; align-items: center; padding: 14px 16px; border-bottom: 1px solid var(--border); color: var(--ink3); }
+.so-scan > svg { width: 22px; height: 22px; flex-shrink: 0; }
+.so-scan input { flex: 1; min-width: 0; height: 40px; font-size: 14px; font-family: inherit; }
+.so-tabs { display: flex; gap: 4px; padding: 8px 12px 0; border-bottom: 1px solid var(--border); overflow-x: auto; }
+.so-tabs button { background: none; border: none; font: inherit; font-size: 13px; font-weight: 600; color: var(--ink3);
+  padding: 8px 12px 10px; cursor: pointer; border-bottom: 2px solid transparent; white-space: nowrap; }
+.so-tabs button span { background: var(--bg3); border-radius: 10px; padding: 1px 7px; font-size: 11px; margin-left: 4px; }
+.so-tabs button.on { color: var(--brand); border-bottom-color: var(--brand); }
+.so-tabs button.on span { background: var(--brand); color: #fff; }
+.so-body { padding: 4px 0; }
+.so-bulk { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 16px; font-size: 12px; color: var(--ink3); }
+.so-group { border-bottom: 1px solid var(--border); }
+.so-group:last-child { border-bottom: none; }
+.so-gh { display: flex; align-items: center; gap: 8px; padding: 10px 16px 6px; position: sticky; top: 0; background: var(--bg2); z-index: 1; }
+.so-gh b { font-size: 13px; }
+.so-gh .btn { margin-left: auto; }
+.so-row { display: flex; align-items: center; gap: 10px; padding: 9px 16px; border-top: 1px solid var(--border); }
+.so-group .so-row:first-of-type { border-top: none; }
+.so-row:hover { background: var(--bg3); }
+.so-row.so-hit { background: color-mix(in srgb, var(--yellow) 18%, var(--bg2)); }
+.so-main { flex: 1; min-width: 0; cursor: pointer; }
+.so-l1 { display: flex; align-items: center; gap: 8px; font-size: 13px; min-width: 0; flex-wrap: wrap; }
+.so-l1 .mono { color: var(--brand); font-weight: 700; }
+.so-route { color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.so-l2 { font-size: 11.5px; color: var(--ink3); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.so-sel { width: 210px; height: 32px; font-size: 12px; padding: 0 8px; }
+.so-time { font-size: 12px; color: var(--ink3); font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) {
+  .so-row { flex-wrap: wrap; }
+  .so-main { flex-basis: 100%; }
+  .so-sel { flex: 1; width: auto; }
+}
+.so-stale { display: flex; align-items: center; gap: 8px; margin: 10px 16px 2px; padding: 8px 12px; border-radius: 8px; font-size: 12px;
+  color: #b45309; background: color-mix(in srgb, var(--yellow) 12%, var(--bg2)); border: 1px solid color-mix(in srgb, var(--yellow) 35%, transparent); }
+.so-stale svg { width: 16px; height: 16px; flex-shrink: 0; }

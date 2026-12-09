@@ -282,6 +282,25 @@ def seed_operator_shifts(db, now, min_closed=5, days=10):
 
 
 # Demo ma'lumotlarni qo'shadi: kunlik buyurtmalar, operator smenalari, COD, kassa topshiriqlari.
+# Saralash markazi xodimi profili (Toshkent markazi, S01). Bor bo'lsa qayta yaratilmaydi.
+# Parol server.py dagi scrypt_pw bilan bir xil usulda xeshlanadi.
+def seed_sorter(db):
+    if any(u["role"] == "sorter" for u in db["users"]):
+        return None
+    import hashlib, secrets
+    salt = secrets.token_hex(8)
+    pw = "saralash123"
+    uid = db.get("next_user") or (max(u["id"] for u in db["users"]) + 1)
+    db["next_user"] = uid + 1
+    u = {"id": uid, "username": "saralash", "salt": salt,
+         "password": "s1$" + hashlib.scrypt(pw.encode(), salt=salt.encode(), n=2 ** 14, r=8, p=1, dklen=32).hex(),
+         "role": "sorter", "name": "Bekzod Saralashev", "phone": "+998901230045", "active": True,
+         "created": datetime.now().strftime("%Y-%m-%d %H:%M"), "branch": "", "branches": [],
+         "hub": "S01", "temp_password": pw}
+    db["users"].append(u)
+    return u
+
+
 # server.py dagi DEFAULT_HUBS ro'yxatini o'qiydi (server.py ni import qilmasdan — u import qilinganda bazaga ulanadi).
 def default_hubs():
     import ast
@@ -320,6 +339,12 @@ def seed_tracks(db, now):
         h = next((x for x in hubs if region in x.get("regions", [])), hubs[0] if hubs else None)
         return "%s - %s" % (h["code"], h["name"]) if h else "Saralash markazi"
 
+    sorters = {u.get("hub"): u["name"] for u in db["users"] if u["role"] == "sorter"}
+
+    # Markaz xodimi ismi: shu markazga biriktirilgan saralash xodimi bo'lsa — uning ismi
+    def sorter_name(hub_lbl):
+        return sorters.get(hub_lbl.split(" ")[0], "Saralash xodimi")
+
     n = 0
     for o in db["orders"]:
         # Avvalgi versiyada hammasi "Toshkent saralash markazi" deb yozilgan — to'g'ri markazga almashtiramiz
@@ -328,13 +353,32 @@ def seed_tracks(db, now):
                 if t["event"] == "Saralash markazida" and t.get("place") == "Toshkent saralash markazi":
                     t["place"] = hub_of(o.get("receiver_region"))
                     t["by"] = "Saralash xodimi"
+            # Saralash va filialga kelish orasiga "Markazdan jo'natildi" bosqichi (bo'lmasa qo'shiladi)
+            tr = o["track"]
+            for i in range(len(tr) - 1):
+                if (tr[i]["event"] == "Saralash markazida" and tr[i + 1]["event"] == "Filialga yetib keldi"
+                        and tr[i].get("by") == "Saralash xodimi"):
+                    a = datetime.strptime(tr[i]["time"], "%Y-%m-%d %H:%M")
+                    b = datetime.strptime(tr[i + 1]["time"], "%Y-%m-%d %H:%M")
+                    mid = a + (b - a) / 3
+                    tr.insert(i + 1, {"event": "Markazdan jo'natildi", "time": mid.strftime("%Y-%m-%d %H:%M"),
+                                      "place": tr[i + 1].get("place", ""), "hub": tr[i].get("place", ""),
+                                      "by": sorter_name(tr[i].get("place", "")),
+                                      **({"note": "Mashina: %s" % o["vehicle"]} if o.get("vehicle") else {})})
+                    break
             # Yo'ldagi demo jo'natmalarning ~45% i hali saralash markazida tursin (markazlar sahifasi bo'sh qolmasin):
             # avtomatik yozilgan oxirgi "Filialga yetib keldi" bosqichini olib tashlaymiz. Qo'lda qo'shilganlarga tegmaydi.
-            tr = o["track"]
-            if (o["status"] == "Yo'lda" and len(tr) >= 2 and tr[-1]["event"] == "Filialga yetib keldi"
-                    and tr[-1].get("note") == "Olib ketish uchun SMS yuborildi" and tr[-2]["event"] == "Saralash markazida"
-                    and tr[-2]["time"] >= (now - timedelta(days=7)).strftime("%Y-%m-%d %H:%M")
+            if (o["status"] == "Yo'lda" and len(tr) >= 3 and tr[-1]["event"] == "Filialga yetib keldi"
+                    and tr[-1].get("note") == "Olib ketish uchun SMS yuborildi" and tr[-2]["event"] == "Markazdan jo'natildi"
+                    and tr[-3]["event"] == "Saralash markazida"
+                    and tr[-3]["time"] >= (now - timedelta(days=7)).strftime("%Y-%m-%d %H:%M")
                     and random.Random("hubstay-%s" % o["code"]).random() < 0.6):
+                tr.pop(); tr.pop()
+            # Eng yangi yo'ldagilarning bir qismi hali markazga yetib kelmagan (saralash paneli "Kelayotgan" bo'limi uchun)
+            if (o["status"] == "Yo'lda" and len(tr) >= 3 and tr[-1]["event"] == "Saralash markazida"
+                    and tr[-1].get("by") == "Saralash xodimi" and tr[-2]["event"] == "Jo'natildi"
+                    and tr[-2]["time"] >= (now - timedelta(days=2)).strftime("%Y-%m-%d %H:%M")
+                    and random.Random("incoming-%s" % o["code"]).random() < 0.5):
                 tr.pop()
             continue
         if not o.get("demo") or o.get("track"):
@@ -358,6 +402,8 @@ def seed_tracks(db, now):
                 steps.append(("Saralash markazida", hub, "Saralash xodimi", ""))
             if "Yetkazildi" in h or (span > 18 * 60 and (not hub or span > 7 * 24 * 60 or rng.random() >= 0.6)):
                 recv_op = branch_ops.get(recv["code"], "Filial operatori") if recv else "Filial operatori"
+                if hub:
+                    steps.append(("Markazdan jo'natildi", label(recv), sorter_name(hub), ""))
                 steps.append(("Filialga yetib keldi", label(recv), recv_op, "Olib ketish uchun SMS yuborildi"))
                 if "Yetkazildi" in h and rng.random() < 0.35 and cname:
                     steps.append(("Kuryerga berildi", "", recv_op, "Kuryer: %s" % cname))
@@ -374,7 +420,7 @@ def seed_tracks(db, now):
                 if ev == "Saralash markazida" and span < 90 and "Yetkazildi" not in h:
                     continue
                 tr.append({"event": ev, "time": t.strftime("%Y-%m-%d %H:%M"), "place": place, "by": by,
-                           **({"note": note} if note else {})})
+                           **({"note": note} if note else {}), **({"hub": hub} if ev == "Markazdan jo'natildi" else {})})
         if "Yetkazildi" in h:
             tr.append({"event": "Yetkazildi", "time": h["Yetkazildi"]["time"],
                        "place": label(recv) if not o.get("door_delivery") else o.get("address", ""),
@@ -424,6 +470,9 @@ def main(argv):
         print("Operator smenalariga %d ta jo'natma qo'shildi" % op_orders)
     cods = seed_cod(db, now)
     hand = seed_handovers(db, now)
+    srt = seed_sorter(db)
+    if srt:
+        print("Saralash xodimi qo'shildi: %s (login: %s)" % (srt["name"], srt["username"]))
     tracks = seed_tracks(db, now)
     if tracks:
         print("Harakat tarixi yozildi: %d ta jo'natma" % tracks)
