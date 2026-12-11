@@ -971,6 +971,7 @@ async function changePassword() {
     await api('/password', { method: 'POST', body: JSON.stringify({ old: oldPw, new: newPw }) });
     toast('✅ Parol yangilandi', 'success');
     ['old-pw', 'new-pw', 'new-pw2'].forEach(id => document.getElementById(id).value = '');
+    if (document.querySelector('#modal-bg #old-pw')) closeModal();   // profil oynasidan ochilgan bo'lsa
   } catch (e) { toast(e.message, 'error'); }
 }
 window.changePassword = changePassword;

@@ -581,6 +581,54 @@ async function saveAvatar(remove) {
 }
 Object.assign(window, { openAvatarModal, avatarPicked, saveAvatar });
 
+// ------ "Mening profilim" oynasi: shaxsiy ma'lumot, ish statistikasi, oxirgi harakatlar ------
+async function openProfile() {
+  let p;
+  try { p = await api('/me/profile'); } catch (e) { return toast(e.message, 'error'); }
+  state.user.avatar = p.avatar || '';
+  const row = (k, v) => v ? `<div class="pf-k">${k}</div><div class="pf-v">${v}</div>` : '';
+  const stats = (p.stats || []).map(s => `<div class="pf-stat"><b>${typeof s.value === 'number' ? fmt(s.value) : esc(s.value)}</b><span>${esc(s.label)}${s.unit ? ' · ' + esc(s.unit) : ''}</span></div>`).join('');
+  const recent = (p.recent || []).map(a => `<div class="pf-act"><span class="pf-time">${esc(uzDate(a.time, true))}</span><span><b>${esc(a.action)}</b>${a.detail ? ' — ' + esc(a.detail) : ''}</span></div>`).join('');
+  showModal(`
+    <div class="pf-head">
+      <div class="av-big pf-av" onclick="closeModal(); openAvatarModal()" title="Rasmni o'zgartirish">${avatarInner(p)}<span class="sb-ava-cam">${SVG('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>')}</span></div>
+      <div class="pf-id">
+        <h3>${esc(p.name)}</h3>
+        <div class="pf-sub"><span class="badge blue">${esc(p.role_label || p.role)}</span><span class="mono">@${esc(p.username)}</span>
+          <span class="badge ${p.active ? 'green' : 'gray'}">${p.active ? 'Faol' : "O'chirilgan"}</span></div>
+      </div>
+    </div>
+    <div class="pf-grid">
+      ${row('Telefon', p.phone ? esc(fmtPhone(p.phone)) : '<span style="color:var(--ink3)">kiritilmagan</span>')}
+      ${row(p.role === 'sorter' ? 'Saralash markazi' : p.role === 'manager' ? 'Filiallar' : 'Filial', esc(p.place || ''))}
+      ${row("Ro'yxatdan o'tgan", p.created ? esc(uzDate(p.created)) : '')}
+      ${row('Oxirgi kirish', p.last_login ? esc(uzDate(p.last_login, true)) : '')}
+      ${row('Shu oy kirishlar', p.logins_month ? p.logins_month + ' marta' : '')}
+      ${['operator', 'cashier', 'manager'].includes(p.role) ? row('Smena', p.shift_open ? `<span class="badge green">Ochiq</span> ${esc(p.shift_code)}` : '<span class="badge gray">Yopiq</span>') : ''}
+      ${p.debt > 0 ? row('Kassaga qarz', `<b style="color:var(--red)">${fmt(p.debt)} so'm</b>`) : ''}
+    </div>
+    ${stats ? `<div class="pf-h">Ish natijalari</div><div class="pf-stats">${stats}</div>` : ''}
+    ${recent ? `<div class="pf-h">Oxirgi harakatlar</div><div class="pf-acts">${recent}</div>` : ''}
+    <div class="modal-actions">
+      <button class="btn btn-outline" style="margin-right:auto" onclick="openPasswordModal()">${SVG('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/>')} Parolni o'zgartirish</button>
+      <button class="btn btn-outline" onclick="closeModal(); openAvatarModal()">Rasmni o'zgartirish</button>
+      <button class="btn btn-primary" onclick="closeModal()">Yopish</button>
+    </div>`);
+  document.querySelector('.modal')?.classList.add('pf-modal');
+}
+
+// Parolni o'zgartirish oynasi (Sozlamalar menyusi bo'lmagan rollar uchun ham).
+function openPasswordModal() {
+  closeModal();
+  showModal(`<h3>Parolni o'zgartirish</h3>
+    <div class="form-row"><label>Joriy parol</label><input id="old-pw" type="password" autocomplete="current-password"></div>
+    <div class="form-row"><label>Yangi parol (kamida 6 belgi)</label><input id="new-pw" type="password" autocomplete="new-password"></div>
+    <div class="form-row"><label>Yangi parolni takrorlang</label><input id="new-pw2" type="password" autocomplete="new-password" onkeydown="if(event.key==='Enter')changePassword()"></div>
+    <div class="modal-actions"><button class="btn btn-outline" onclick="closeModal(); openProfile()">Orqaga</button>
+      <button class="btn btn-primary" onclick="changePassword()">Saqlash</button></div>`);
+}
+Object.assign(window, { openProfile, openPasswordModal });
+
 // ------ Menyular (rollar bo'yicha) ------
 const MENUS = {
   admin: [
@@ -684,8 +732,8 @@ function renderShell() {
         </nav>
         <div class="sb-foot">
           <div class="sb-user">
-            <div class="sb-ava" onclick="openAvatarModal()" title="Profil rasmini o'zgartirish">${avatarInner(u)}<span class="sb-ava-cam">${SVG('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>')}</span></div>
-            <div class="info">
+            <div class="sb-ava" onclick="openProfile()" title="Mening profilim">${avatarInner(u)}<span class="sb-ava-cam">${SVG('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>')}</span></div>
+            <div class="info" onclick="openProfile()" title="Mening profilim">
               <div class="n">${esc(u.name)}</div>
               <div class="r">${esc(u.role_label)}</div>
             </div>

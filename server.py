@@ -1247,6 +1247,75 @@ class Handler(BaseHTTPRequestHandler):
             u = self.need()
             return u and self.send_json(200, public_user(u))
 
+        # ------ "Mening profilim": shaxsiy ma'lumot, rolga qarab ish statistikasi, oxirgi harakatlar ------
+        if method == "GET" and path == "/api/me/profile":
+            u = self.need()
+            if not u:
+                return
+            today, month = now()[:10], now()[:7]
+            stats = []   # [(nom, qiymat, izoh)]
+
+            def cnt(items, key="created"):
+                return (sum(1 for x in items if (x.get(key) or "")[:10] == today),
+                        sum(1 for x in items if (x.get(key) or "")[:7] == month), len(items))
+
+            role = u["role"]
+            if role == "operator":
+                mine = [o for o in db["orders"] if o.get("created_by_id") == u["id"]]
+                d, m_, t = cnt(mine)
+                if True:
+                    stats += [("Bugun qabul qilgan", d, "jo'natma"), ("Shu oy", m_, "jo'natma"), ("Jami", t, "jo'natma"),
+                              ("Shu oy tushum", money_int(sum(o["price"] for o in mine if o["created"][:7] == month)), "so'm")]
+            if role == "courier":
+                mine = [o for o in db["orders"] if o.get("courier_id") == u["id"]]
+                done = [dict(created=next((h["time"] for h in o["history"] if h["status"] == "Yetkazildi"), "")) for o in mine if o["status"] == "Yetkazildi"]
+                d, m_, t = cnt(done)
+                stats += [("Hozir qo'lida", sum(1 for o in mine if o["status"] not in FINAL), "jo'natma"),
+                          ("Bugun yetkazdi", d, "ta"), ("Shu oy", m_, "ta"), ("Jami yetkazgan", t, "ta")]
+            if role == "sorter":
+                ev = [t for o in db["orders"] for t in (o.get("track") or []) if t.get("by") == u["name"]]
+                acc = [dict(created=t["time"]) for t in ev if t["event"] == "Saralash markazida"]
+                out = [dict(created=t["time"]) for t in ev if t["event"] == "Markazdan jo'natildi"]
+                stats += [("Bugun qabul qildi", cnt(acc)[0], "ta"), ("Bugun jo'natdi", cnt(out)[0], "ta"),
+                          ("Shu oy qabul", cnt(acc)[1], "ta"), ("Shu oy jo'natdi", cnt(out)[1], "ta"),
+                          ("Muhrlagan qoplar", sum(1 for b in db.get("bags", []) if b.get("sealed_by") == u["name"]), "ta")]
+            if role == "manager":
+                bs = manager_branches(u)
+                mo = [o for o in db["orders"] if o["created"][:7] == month and visible(u, o)]
+                stats += [("Biriktirilgan filiallar", len(bs) or "hammasi", ""),
+                          ("Shu oy jo'natmalar", len(mo), "filiallarida"),
+                          ("Shu oy yetkazildi", sum(1 for o in mo if o["status"] == "Yetkazildi"), "ta"),
+                          ("Shu oy tushum", money_int(sum(o["price"] for o in mo if o["status"] != "Bekor qilindi")), "so'm")]
+            if role == "cashier":
+                acc = [dict(created=s.get("received_at") or "") for s in db.get("shifts", []) if s.get("received_by") == u["name"]]
+                d, m_, t = cnt(acc)
+                stats += [("Bugun qabul qilgan kassa", d, "smena"), ("Shu oy", m_, "smena"), ("Jami", t, "smena")]
+            if role == "admin":
+                stats += [("Xodimlar", sum(1 for x in db["users"] if x["role"] != "customer"), "ta"),
+                          ("Filiallar", len(db["dict"].get("branches", [])), "ta"),
+                          ("Jami jo'natmalar", len(db["orders"]), "ta")]
+            if role == "taminot":
+                rs = db.get("supply_requests", [])
+                stats += [("Kutilayotgan so'rovlar", sum(1 for r in rs if r.get("status") == "Yuborildi"), "ta"),
+                          ("Jami so'rovlar", len(rs), "ta")]
+            # Joy: filial / filiallar / saralash markazi
+            place = ""
+            if role == "sorter":
+                place = hub_label(hub_of_user(db, u))
+            elif role == "manager":
+                place = ", ".join(branch_label(find_branch(db, c)) or c for c in manager_branches(u)) or "Barcha filiallar"
+            elif u.get("branch"):
+                place = branch_label(find_branch(db, u["branch"])) or u["branch"]
+            my_audit = [a for a in db.get("audit", []) if a["user"] == u["username"]]
+            logins = [a["time"] for a in my_audit if a["action"].startswith("login")]
+            sh = open_shift(db, u)
+            return self.send_json(200, dict(public_user(u), place=place, stats=[{"label": a, "value": b, "unit": c} for a, b, c in stats],
+                                            last_login=logins[-2] if len(logins) > 1 else (logins[-1] if logins else ""),
+                                            logins_month=sum(1 for t in logins if t[:7] == month),
+                                            shift_open=bool(sh), shift_code=sh["code"] if sh else "",
+                                            debt=operator_debt(db, u["id"]) if role == "operator" else 0,
+                                            recent=[{"time": a["time"], "action": a["action"], "detail": a["detail"]} for a in my_audit[-8:]][::-1]))
+
         # ------ profil rasmi: o'zi qo'yadi / o'chiradi (rasm brauzerda 160x160 ga kichraytirib yuboriladi) ------
         if path == "/api/me/avatar" and method in ("PUT", "DELETE"):
             u = self.need()

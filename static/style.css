@@ -1477,3 +1477,35 @@ input:focus, select:focus, textarea:focus {
 .u-av { width: 28px; height: 28px; border-radius: 50%; overflow: hidden; flex-shrink: 0; display: grid; place-items: center;
   background: linear-gradient(135deg, var(--brand), var(--brand-lt)); color: #fff; font-size: 12px; font-weight: 700; }
 @media (max-width: 640px) { .av-wrap { flex-direction: column; text-align: center; } }
+
+/* ================= Mening profilim ================= */
+.modal.pf-modal { max-width: 620px; }
+.sb-user .info { cursor: pointer; }
+.sb-user:hover { background: rgba(255, 255, 255, 0.08); }
+.pf-head { display: flex; align-items: center; gap: 16px; margin-bottom: 16px; }
+.pf-av { width: 84px; height: 84px; font-size: 32px; position: relative; cursor: pointer; }
+.pf-av:hover .sb-ava-cam { opacity: 1; }
+.pf-av .sb-ava-cam svg { width: 22px; height: 22px; }
+.pf-id h3 { margin: 0 0 6px; font-size: 20px; }
+.pf-sub { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; color: var(--ink3); }
+.pf-grid { display: grid; grid-template-columns: 150px 1fr; gap: 8px 14px; font-size: 13px; padding: 12px 14px;
+  background: var(--bg3); border-radius: 12px; }
+.pf-k { color: var(--ink3); }
+.pf-v { color: var(--ink); min-width: 0; overflow-wrap: anywhere; }
+.pf-h { font-size: 12px; font-weight: 700; color: var(--ink2); text-transform: uppercase; letter-spacing: .4px; margin: 16px 0 8px; }
+.pf-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
+.pf-stat { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+.pf-stat b { display: block; font-size: 20px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.pf-stat span { font-size: 11px; color: var(--ink3); }
+.pf-acts { border: 1px solid var(--border); border-radius: 10px; max-height: 200px; overflow-y: auto; }
+.pf-act { display: flex; gap: 10px; padding: 7px 12px; font-size: 12px; border-bottom: 1px solid var(--border); color: var(--ink2); }
+.pf-act:last-child { border-bottom: none; }
+.pf-time { color: var(--ink3); white-space: nowrap; flex-shrink: 0; min-width: 120px; }
+.modal-actions .btn svg { width: 14px; height: 14px; vertical-align: -2px; }
+@media (max-width: 640px) {
+  .pf-grid { grid-template-columns: 1fr; gap: 2px; }
+  .pf-k { margin-top: 6px; font-size: 11px; }
+  .pf-act { flex-direction: column; gap: 2px; }
+  .pf-head { flex-direction: column; text-align: center; }
+  .pf-sub { justify-content: center; }
+}
