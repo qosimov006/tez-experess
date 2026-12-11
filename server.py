@@ -607,7 +607,7 @@ AUDIT_GROUPS = [
     ("Jo'natmalar", ("buyurtma", "holat", "harakat", "yetkazish", "COD", "mijoz pochtasi", "qop", "reys", "og'irlik", "muammo")),
     ("Smena", ("smena", "qarz")),
     ("Qadoqlash", ("qadoqlash",)),
-    ("Xodimlar", ("foydalanuvchi", "parol")),
+    ("Xodimlar", ("foydalanuvchi", "parol", "profil")),
     ("Sozlamalar", ("tarif", "dict", "mashina", "sozlama")),
 ]
 
@@ -757,6 +757,7 @@ def public_user(u):
     d = {k: u.get(k) for k in ("id", "username", "role", "name", "phone", "active", "created", "branch")}
     d["branches"] = u.get("branches") or []
     d["hub"] = u.get("hub", "")
+    d["avatar"] = u.get("avatar", "")   # profil rasmi (kichik data URL, ~10 KB)
     d["shift"] = shift_state(DB, u) if u["role"] in ("operator", "admin", "manager", "cashier") else None
     d["debt"] = operator_debt(DB, u["id"]) if u["role"] == "operator" else 0
     d["role_label"] = ROLE_LABELS.get(u["role"], u["role"])
@@ -1211,7 +1212,7 @@ class Handler(BaseHTTPRequestHandler):
             for x in sorted(db["users"], key=lambda u: u["id"]):
                 if x["role"] in QUICK_LOGIN_DENY or not x.get("active", True):
                     continue
-                info = {"username": x["username"], "name": x["name"]}
+                info = {"username": x["username"], "name": x["name"], "avatar": x.get("avatar", "")}
                 if x["role"] == "manager":
                     info["branches"] = x.get("branches", [])
                 elif x.get("branch"):
@@ -1245,6 +1246,23 @@ class Handler(BaseHTTPRequestHandler):
         if method == "GET" and path == "/api/me":
             u = self.need()
             return u and self.send_json(200, public_user(u))
+
+        # ------ profil rasmi: o'zi qo'yadi / o'chiradi (rasm brauzerda 160x160 ga kichraytirib yuboriladi) ------
+        if path == "/api/me/avatar" and method in ("PUT", "DELETE"):
+            u = self.need()
+            if not u:
+                return
+            if method == "DELETE":
+                u.pop("avatar", None)
+                audit(db, u, "profil rasmi o'chirildi", "", self.ip())
+            else:
+                img = str(self.body(limit=400_000).get("image") or "")
+                if not re.match(r"^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$", img) or len(img) > 300_000:
+                    return self.err(400, "Rasm noto'g'ri yoki juda katta")
+                u["avatar"] = img
+                audit(db, u, "profil rasmi o'zgardi", "", self.ip())
+            save_db(db)
+            return self.send_json(200, public_user(u))
 
         if method == "POST" and path == "/api/shift":
             u = self.need("operator", "admin", "manager", "cashier")

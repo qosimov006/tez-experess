@@ -66,7 +66,7 @@ PAGES.users = async () => {
     return `
       <tr>
         <td>#${u.id}</td>
-        <td>${esc(u.name)}</td>
+        <td><div class="u-cell"><span class="u-av">${avatarInner(u)}</span>${esc(u.name)}</div></td>
         <td class="mono">${esc(u.username)}</td>
         <td class="mono" style="font-size:11px">${esc(u.phone || '—')}</td>
         <td><span class="badge ${roleBadge[u.role] || 'gray'}">${esc(u.role_label || u.role)}</span></td>
@@ -899,6 +899,14 @@ window.renderFeedList = renderFeedList;
 PAGES.settings = async (u) => {
   const quick = u.role === 'admin' ? (await api('/tariff').catch(() => ({}))).quick_login !== false : null;
   return `
+    <div class="card">
+      <div class="card-head"><h3>${SVG('<circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6"/>')} Profil rasmi</h3></div>
+      <div class="card-body av-set">
+        <div class="av-big sm">${avatarInner(u)}</div>
+        <div><b>${esc(u.name)}</b><div style="font-size:12px;color:var(--ink3);margin:2px 0 10px">${esc(u.role_label || '')} · @${esc(u.username)}</div>
+          <button class="btn btn-primary btn-sm" onclick="openAvatarModal()">${u.avatar ? "Rasmni o'zgartirish" : "Rasm qo'yish"}</button></div>
+      </div>
+    </div>
     ${u.role === 'admin' ? `<div class="card">
       <div class="card-head"><h3>${DI.inbox} Login sahifasida tezkor kirish</h3><span class="badge ${quick ? 'yellow' : 'green'}">${quick ? 'Yoqilgan' : "O'chirilgan"}</span></div>
       <div class="card-body" style="font-size:13px;color:var(--ink2);line-height:1.6">

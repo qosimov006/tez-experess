@@ -342,7 +342,7 @@ function toggleRoleList(role, btnEl) {
     const initials = String(u.name || u.username).trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase();
     return `
       <div class="role-list-item" data-u="${esc(u.username)}" onclick="quickLogin(this.dataset.u)">
-        <div class="rli-av">${esc(initials)}</div>
+        <div class="rli-av">${u.avatar ? `<img src="${esc(u.avatar)}" alt="">` : esc(initials)}</div>
         <div class="rli-body">
           <div class="rli-name">${esc(u.name)}</div>
           <div class="rli-sub"><span class="mono">@${esc(u.username)}</span>${meta ? `<span class="rli-chip">${meta}</span>` : ''}</div>
@@ -519,6 +519,68 @@ async function logout() {
   renderLogin();
 }
 
+// ------ Profil rasmi ------
+// Rasm bo'lsa — rasm, bo'lmasa ismning bosh harfi.
+function avatarInner(u) {
+  return u && u.avatar ? `<img src="${esc(u.avatar)}" alt="">` : esc(((u && u.name) || 'U')[0].toUpperCase());
+}
+
+let _avatarNew = null;
+// Profil rasmini o'zgartirish oynasi: rasm tanlanadi, kvadrat qilib qirqiladi va 160x160 ga kichraytiriladi.
+function openAvatarModal() {
+  _avatarNew = null;
+  const u = state.user;
+  showModal(`<h3>Profil rasmi</h3>
+    <div class="av-wrap">
+      <div class="av-big" id="av-prev">${avatarInner(u)}</div>
+      <div class="av-side">
+        <div style="font-size:13px;color:var(--ink2);margin-bottom:10px"><b>${esc(u.name)}</b><br><span style="color:var(--ink3)">${esc(u.role_label || '')}</span></div>
+        <label class="btn btn-outline btn-sm av-pick">${SVG('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>')} Rasm tanlash
+          <input type="file" accept="image/*" onchange="avatarPicked(event)" hidden></label>
+        <div style="font-size:11px;color:var(--ink3);margin-top:8px">JPG yoki PNG. Rasm kvadrat qilib qirqiladi.</div>
+      </div>
+    </div>
+    <div class="modal-actions">
+      ${u.avatar ? `<button class="btn btn-outline" style="color:var(--red);margin-right:auto" onclick="saveAvatar(true)">O'chirish</button>` : ''}
+      <button class="btn btn-outline" onclick="closeModal()">Bekor</button>
+      <button class="btn btn-primary" id="av-save" onclick="saveAvatar(false)" disabled>Saqlash</button>
+    </div>`);
+}
+
+// Tanlangan rasmni markazidan kvadrat qilib qirqib, 160x160 JPEG ga aylantiradi.
+function avatarPicked(e) {
+  const f = e.target.files[0];
+  if (!f) return;
+  if (!/^image\//.test(f.type)) return toast('Rasm fayl tanlang', 'error');
+  if (f.size > 10 * 1024 * 1024) return toast('Rasm 10 MB dan katta', 'error');
+  const img = new Image();
+  img.onload = () => {
+    const side = Math.min(img.width, img.height);
+    const c = document.createElement('canvas');
+    c.width = c.height = 160;
+    c.getContext('2d').drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 160, 160);
+    _avatarNew = c.toDataURL('image/jpeg', 0.85);
+    URL.revokeObjectURL(img.src);
+    document.getElementById('av-prev').innerHTML = `<img src="${_avatarNew}" alt="">`;
+    document.getElementById('av-save').disabled = false;
+  };
+  img.onerror = () => toast("Rasmni o'qib bo'lmadi", 'error');
+  img.src = URL.createObjectURL(f);
+}
+
+async function saveAvatar(remove) {
+  try {
+    const me = remove
+      ? await api('/me/avatar', { method: 'DELETE' })
+      : await api('/me/avatar', { method: 'PUT', body: JSON.stringify({ image: _avatarNew }) });
+    state.user.avatar = me.avatar || '';
+    closeModal();
+    toast(remove ? "Profil rasmi o'chirildi" : 'Profil rasmi saqlandi', 'success');
+    renderShell();
+  } catch (e) { toast(e.message, 'error'); }
+}
+Object.assign(window, { openAvatarModal, avatarPicked, saveAvatar });
+
 // ------ Menyular (rollar bo'yicha) ------
 const MENUS = {
   admin: [
@@ -622,7 +684,7 @@ function renderShell() {
         </nav>
         <div class="sb-foot">
           <div class="sb-user">
-            <div class="sb-ava">${esc((u.name || 'U')[0].toUpperCase())}</div>
+            <div class="sb-ava" onclick="openAvatarModal()" title="Profil rasmini o'zgartirish">${avatarInner(u)}<span class="sb-ava-cam">${SVG('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>')}</span></div>
             <div class="info">
               <div class="n">${esc(u.name)}</div>
               <div class="r">${esc(u.role_label)}</div>
